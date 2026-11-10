@@ -1,0 +1,7 @@
+__pycache__/
+.vscode/
+/data/
+.pytest_cache/
+*.egg-info/
+/build/
+/tests/
