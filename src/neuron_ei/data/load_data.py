@@ -49,11 +49,7 @@ def load_proceed_data(
 
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DATA_PATHS = {
-    'ACORN': PROJECT_ROOT / Path('../data/raw/Monkey/ACORN/acorn-dataset.mat')
-}
-
+from neuron_ei.utils import get_data_path
 from neuron_ei.data.acorn import load_acorn
 
 DATA_LOADERS: dict[str, Callable[[Path], dict]] = {
@@ -62,6 +58,6 @@ DATA_LOADERS: dict[str, Callable[[Path], dict]] = {
 
 
 def load_data(target: str = 'ACORN'):
-    return DATA_LOADERS[target](DATA_PATHS[target].resolve())
+    return DATA_LOADERS[target](get_data_path(target))
 
     # where to put preprocessing step? -- cleaning, normalization, etc. They seems to matter only for a whole waveform analysis.

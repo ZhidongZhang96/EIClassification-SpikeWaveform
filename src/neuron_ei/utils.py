@@ -2,19 +2,30 @@ import os
 from pathlib import Path
 
 
-# -------
-# Path helper
-# -------
 
-def repository_root(release_dir: Path) -> Path:
-    for start in (release_dir, Path.cwd(), Path(__file__).parent):
-        for candidate in (start, *start.parents):
-            if (candidate / ".git").exists():
-                return candidate.resolve()
-    raise ValueError("Cannot detect the working repository; pass repository_root explicitly")
+# ------- Path helper -------
 
-def relative_path(path: str | Path, repository_root: Path) -> str:
-    path = Path(path)
-    if path.is_absolute():
-        path = Path(os.path.relpath(path, repository_root))
-    return path.as_posix()
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = ROOT / 'data'
+RAW_DATA_DIR = DATA_DIR / 'raw'
+PROCESSED_DATA_DIR = DATA_DIR / 'processed'
+
+DATA_PATH = {
+    'ACORN': RAW_DATA_DIR.joinpath('Monkey', 'ACORN', 'acorn-dataset.mat'),
+    
+}
+
+def raw_path(*parts: str) -> Path:
+    """Return a path relative to the raw data directory."""
+    return RAW_DATA_DIR.joinpath(*parts)
+
+def processed_path(*parts: str) -> Path:
+    """Return a path relative to the processed data directory."""
+    return PROCESSED_DATA_DIR.joinpath(*parts)
+
+def get_data_path(name: str):
+    return DATA_PATH[name]
+
+
+
