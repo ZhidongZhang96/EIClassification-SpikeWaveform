@@ -8,15 +8,15 @@ import pandas as pd
 from scipy.interpolate import CubicSpline
 
 
-def prepare_WF(waveforms: np.ndarray, fs_hz: int, upSampling=True):
-    waveforms = center_spikes(waveforms)
+def prepare_WF(waveforms: np.ndarray, fs_hz: int, func: str='median', upSampling=True):
+    waveforms = center_spikes(waveforms, func)
     waveforms = normalized_spikes(waveforms)
     if upSampling:
-        waveforms = upsampling_spikes(waveforms, fs_hz)
-    return waveforms
+        waveforms, fs_hz = upsampling_spikes(waveforms, fs_hz)
+    return waveforms, fs_hz
 
 
-def center_spikes(waveforms: np.ndarray, func='median') -> np.ndarray:
+def center_spikes(waveforms: np.ndarray, func: str='median') -> np.ndarray:
     """Center the waveforms by their baseline.
 
     Args:
@@ -44,16 +44,19 @@ def normalized_spikes(waveforms: np.ndarray) -> np.ndarray:
     
 
 
-def upsampling_spikes(waveforms: np.ndarray, fs_hz: int, factor = 10) -> np.ndarray:
+def upsampling_spikes(waveforms: np.ndarray, fs_hz: int, factor = 10) -> tuple[np.ndarray, int]:
     """Interpolate the waveforms by spline
 
     Args:
         waveforms (np.ndarray): 
             2D array with shape (n_neurons, n_timepoints)
-        fs_hz (int):
+        fs_hz (int): 
             The sampling frequency of the waveforms
-        factor (int):
-            Number of points should be interpolated within each pair of original data point.
+        factor (int, optional): 
+            Number of points should be interpolated within each pair of original data point. Defaults to 10.
+
+    Returns:
+        tuple[np.ndarray, int]: The new waveforms and new sampling frequency
     """
     n_time = waveforms.shape[1]
     t = np.arange(n_time) / fs_hz * 1000   # in ms
@@ -66,6 +69,8 @@ def upsampling_spikes(waveforms: np.ndarray, fs_hz: int, factor = 10) -> np.ndar
         )
         waveforms_new.append(spline(t_new))
         del spline
-    return np.array(waveforms_new)
+    waveforms_new = np.asarray(waveforms_new)
+    fs_hz_new =  fs_hz * (waveforms_new.shape[1] - 1) / (waveforms.shape[1] - 1)
+    return waveforms_new, int(fs_hz_new)
 
     
