@@ -6,3 +6,4 @@ __pycache__/
 /build/
 /tests/*
 !/tests/test_models.py
+!/tests/test_waveform_features.py

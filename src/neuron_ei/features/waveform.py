@@ -43,7 +43,7 @@ class WaveformFeatures:
             'duration_ms'       : self._duration_ms(),
             'peak_trough_ratio' : self._peak_trough_ratio(),
             'amplitude'         : self._amplitudes(),
-            'width'             : self._widths_ms(),
+            'width_ms'          : self._widths_ms(),
             'end_slope'         : self._slope_gradient(t_target_ms=0.5),
             'rep_time_ms'       : self._rep_time_ms(tolerance=1.)
         }
@@ -84,6 +84,40 @@ class WaveformFeatures:
         
         self.post_peaks = peaks
         self.post_peaks_times = np.array(peak_times)
+
+    def validate_features(self):
+        """Check the extracted features in ``results`` without modifying them.
+
+        Durations and width (ms), peak-to-trough ratio, and amplitude must
+        be strictly positive. All six features must be finite. ``end_slope``
+        may be negative, zero, or positive because its sign depends on the
+        measurement time.
+
+        Raises:
+            ValueError: Invalid values were found; the message identifies
+                each affected feature and its row labels in ``results``.
+        """
+        positive_features = [
+            'duration_ms', 'width_ms', 'rep_time_ms',
+            'peak_trough_ratio', 'amplitude',
+        ]
+        features = self.results[positive_features + ['end_slope']]
+        invalid = pd.DataFrame(
+            ~np.isfinite(features.to_numpy()),
+            index=features.index,
+            columns=features.columns,
+        )
+        invalid[positive_features] |= features[positive_features] <= 0
+
+        errors = [
+            f"{name} at rows {features.index[mask].tolist()}"
+            for name, mask in invalid.items() if mask.any()
+        ]
+        if errors:
+            raise ValueError(
+                "Features must be finite and, except for end_slope, strictly "
+                "positive. Invalid values: " + "; ".join(errors)
+            )
 
     # ------- Features -------
 
