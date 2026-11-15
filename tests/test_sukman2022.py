@@ -1,0 +1,81 @@
+"""Verify source labels, waveform layout, and light exclusion."""
+
+import numpy as np
+import pytest
+from scipy.io import savemat
+
+from neuron_ei.data import sukman2022
+
+
+@pytest.fixture
+def source(tmp_path):
+    savemat(tmp_path / "tags.mat", {
+        "filename": np.array(["session_with_underscore"] * 6, dtype=object),
+        "shankclu": [[3, i, 1] for i in range(2, 8)],
+        "region": [0, 1, 1, 0, 1, 1],
+        "act": [0, 1, 0, 1, 0, 0],
+        "exc": [1, 0, 0, 1, 0, 1],
+        "inh": [0, 0, 1, 0, 0, 0],
+    })
+    post = tmp_path / "postprocess_data"
+    means = post / "clusters_data_wf_trans/mean_spikes"
+    means.mkdir(parents=True)
+    waveform = np.zeros((8, 32))
+    waveform[0, :2] = [-10, 0]  # Largest absolute amplitude, smaller range.
+    waveform[2, :2] = [-8, 7]   # Main channel: largest peak-to-peak range.
+    np.save(means / "session_with_underscore_3_2.npy", waveform)
+    raw = tmp_path / "raw_data/session_with_underscore"
+    raw.mkdir(parents=True)
+    prefix = raw / "session_with_underscore"
+    spikes = np.arange(6 * 32 * 8, dtype="<i2").reshape(6, 32, 8)
+    spikes.tofile(str(prefix) + ".spk.3")
+    np.savetxt(str(prefix) + ".clu.3", [4, 2, 2, 3, 2, 2, 2], fmt="%d")
+    # Expanded light intervals [10, 30], [25, 45] ms overlap.
+    np.savetxt(str(prefix) + ".res.3", [0, 200, 400, 600, 900, 1000], fmt="%d")
+    savemat(str(prefix) + ".stm", {"pairs": [[20., 20.], [35., 35.]]})
+    return tmp_path
+
+
+def test_overview_keeps_all_tag_statuses_and_reports_available_stages(source):
+    overview = sukman2022.read_sukman2022_overview(source)
+    assert overview["label_code"].tolist() == [1, 0, 0, -3, -1, 1]
+    assert overview["labels"].tolist() == ["PYR", "PV", "PV", "Conflicting", "Untagged", "PYR"]
+    assert overview["has_mean_waveform"].tolist() == [True, False, False, False, False, False]
+    assert overview["session"].tolist() == ["session_with_underscore"] * 6
+
+
+def test_mean_loader_preserves_source_amplitude_and_selects_peak_to_peak_channel(source):
+    data = sukman2022.load_raw_sukman2022(source)
+    assert data["unit_id"].tolist() == ["session_with_underscore_3_2"]
+    assert data["labels"].tolist() == ["PYR"]
+    assert data["regions"].tolist() == ["neocortex"]
+    assert data["multichannelWF"].shape == (1, 8, 32)
+    assert data["originalWF"].shape == (1, 32)
+    assert data["main_channel"].tolist() == [2]
+    np.testing.assert_array_equal(data["originalWF"][0, :3], [-8, 7, 0])
+    np.testing.assert_allclose(data["time_ms"][[0, 1, -1]], [0, .05, 1.55])
+    assert data["fs_hz"] == 20_000
+    assert data["amplitude_unit"] == "ADC counts"
+
+
+def test_spikes_decode_time_major_binary_and_exclude_light_boundaries(source):
+    unit_id = "session_with_underscore_3_2"
+    raw = sukman2022.load_sukman2022_spikes(unit_id, source)
+    assert raw["waveforms"].shape == (5, 8, 32)
+    np.testing.assert_array_equal(raw["waveforms"][0, :2, :3], [[0, 8, 16], [1, 9, 17]])
+    np.testing.assert_array_equal(raw["spike_times_ms"], [0, 10, 30, 45, 50])
+    cleaned = sukman2022.load_sukman2022_spikes(unit_id, source, remove_light=True)
+    np.testing.assert_array_equal(cleaned["spike_times_ms"], [0, 50])
+    np.testing.assert_array_equal(cleaned["waveforms"], raw["waveforms"][[0, 4]])
+
+
+def test_missing_raw_recording_does_not_substitute_a_saved_mean(source):
+    with pytest.raises(FileNotFoundError):
+        sukman2022.load_sukman2022_spikes("unprovided_session_3_2", source)
+
+
+def test_inconsistent_spike_file_lengths_are_rejected(source):
+    path = source / "raw_data/session_with_underscore/session_with_underscore.res.3"
+    np.savetxt(path, [0], fmt="%d")
+    with pytest.raises(ValueError, match="align"):
+        sukman2022.load_sukman2022_spikes("session_with_underscore_3_2", source)

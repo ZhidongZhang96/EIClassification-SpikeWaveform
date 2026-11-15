@@ -11,6 +11,7 @@ from . import PROCEED_DATA_ROOT, RAW_DATA_ROOT
 
 from neuron_ei.utils import get_data_path
 from neuron_ei.data.acorn import load_raw_acorn
+from neuron_ei.data.sukman2022 import load_raw_sukman2022
 
 # TODO
 RAW_DATA_LOADER = {
@@ -21,6 +22,7 @@ RAW_DATA_LOADER = {
         'ACORN': load_raw_acorn
     },
     'Rodent': {
+        'Sukman & Stark, 2022': load_raw_sukman2022,
     }
 }
 
