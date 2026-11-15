@@ -7,57 +7,52 @@ import numpy as np
 from dataclasses import dataclass
 from typing import Callable
 
-from . import faraut
-
-
-MAPPING = {
-    'Faraut, et al. 2019': faraut.load_classifications
-}
-
-
-def load_proceed_data(
-    dataset_name: str, *, repository_root: str | Path | None = None,
-) -> pd.DataFrame:
-    """Read a registered source's saved results without rerunning processing.
-
-    Args:
-        dataset_name: Source name in MAPPING, such as ``Faraut, et al. 2019``.
-        repository_root: Repository path, detected automatically when omitted.
-
-    Returns:
-        A DataFrame with the source's saved result rows and columns. For
-        Faraut, each row represents one unit and phase; waveform features use
-        microvolts and milliseconds, and missing numeric values are NaN.
-
-    Raises:
-        KeyError: The dataset name is not registered.
-        FileNotFoundError: The source's saved result file does not exist.
-    """
-    return MAPPING[dataset_name](repository_root=repository_root)
-
-
-
-# TODO: a uniform interface of dataset, only cover the most relevant data: 
-# 
-# dict
-# [keys:]
-# sampling_rate_hz (int)
-# neuron_id (str / int)
-# neuron_type (str: 'E/I', INT'/'PTN', etc.)
-# regions (str)
-# waveform (ndarray)
-
-
+from . import PROCEED_DATA_ROOT, RAW_DATA_ROOT
 
 from neuron_ei.utils import get_data_path
-from neuron_ei.data.acorn import load_acorn
+from neuron_ei.data.acorn import load_raw_acorn
 
-DATA_LOADERS: dict[str, Callable[[Path], dict]] = {
-    'ACORN': load_acorn,
+# TODO
+RAW_DATA_LOADER = {
+    'Human':{
+
+    },
+    'Monkey': {
+        'ACORN': load_raw_acorn
+    },
+    'Rodent': {
+    }
 }
 
 
-def load_data(target: str = 'ACORN'):
-    return DATA_LOADERS[target](get_data_path(target))
+def load_dataset(animal: str, name: str, type: str) -> dict:
+    assert type in ['raw', 'proceed'] 
+    if type == 'raw':
+        data = load_raw_dataset(animal, name)
+    elif type == 'proceed':
+        data = load_procced_dataset(animal, name)
+    else:
+        raise ValueError("Please appoint `type`: 'raw' or 'proceed.")
+    return data
 
-    # where to put preprocessing step? -- cleaning, normalization, etc. They seems to matter only for a whole waveform analysis.
+
+def load_raw_dataset(animal: str, name: str):
+    return RAW_DATA_LOADER[animal][name]()
+
+
+def load_procced_dataset(animal: str, name: str):
+    root = PROCEED_DATA_ROOT / animal / name
+    if not root.exists:
+        raise FileNotFoundError("The procced dataset is not found at: {root}")
+    data_dict = {}
+    for p in root.glob("*.csv"):
+        if p.stem in ['infos', 'features']:
+            # keep the category layer, or flatten it
+            # data_dict[p.stem] = pd.read_csv(p, index_col=False)
+            df = pd.read_csv(p, index_col=False)
+            for name in df.columns:
+                data_dict[name] = df[name].to_numpy()
+        else:
+            data_dict[p.stem] = pd.read_csv(p).to_numpy().astype(np.float32)
+    print("Avaiable keys: ", list(data_dict))
+    return data_dict

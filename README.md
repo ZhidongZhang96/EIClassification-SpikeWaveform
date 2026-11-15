@@ -44,3 +44,17 @@ file locations, and examples. Generated paths are relative to the repository.
 
 Run Python checks with `python -m pytest -q`. MATLAB fixture checks are optional
 for Python use and verify only the retained classification external scripts.
+
+## Structure
+
+Data -> Proprocessing (saved data) -> Feature -> Model
+  |        
+ (data loader for both)
+
+
+A proceed data directory should have:
+- infos.csv (meaningful header, for 1D arrays): regions, labels, SNR
+- features.csv (meaningful header, for 1D arrays): provided properties (e.g., spike widths)
+- ***.csv (meaningless header, for numerical 2D array): waveforms, ISI, etc.
+
+> put `fs_hz` in documents, including the original one and proceeded one.

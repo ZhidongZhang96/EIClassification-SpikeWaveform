@@ -1,45 +1,56 @@
 """ To load the dataset ACORN """
 
 import numpy as np
+import pandas as pd
 from scipy.io import loadmat
 import matplotlib.pyplot as plt
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DATA_PATH = PROJECT_ROOT / Path('../data/raw/Monkey/ACORN/acorn-dataset.mat')
+from . import RAW_DATA_ROOT
+RAW_DATA_PATH = RAW_DATA_ROOT / 'Monkey' / 'ACORN' / 'acorn-dataset.mat'
 
 # regions: M1 or SMA
 # neuron types: Pyramidal tract neuron (PTN) vs. Interneuron (INT)
 
 
-def load_acorn(data_path: Path=DATA_PATH) -> dict:
-    content = loadmat(str(data_path))
-
+def load_raw_acorn(raw_data_path = RAW_DATA_PATH) -> dict:
+    assert raw_data_path.exists(), f"Raw data was not found: {raw_data_path}."
+    content = loadmat(str(raw_data_path))
+    n_neurons = len(content['groundtruth'])
     dataset = {
         # metadata
-        'SNF': content['signaltonoise'],
         'fs_hz': 100_000,
-        # neuron info
-        'neuron_type': np.array(['INT' if label==1 else 'PTN' for label in content['groundtruth']]),
-        'regions': 'M1/SMA',
+        
+        # infos
+        'SNF': content['signaltonoise'],
+        'labels': np.array(['INT' if label==1 else 'PTN' for label in content['groundtruth']]),
+        'regions': np.full(n_neurons, 'M1/SMA'),
 
         # waveform  shape (n_neurons, n_timepoints),
         'originalWF': content['originalWF'],
         'cleanWF': content['cleanWF'],
         'normalizedWF': content['normalizedWF'],
-
+        
         # spike properties
         'spikewidths': content['spikewidths'].astype(float) / 1000,  # in ms
     }
-
     return dataset
+
+
+def _save_csv(data: np.ndarray | pd.DataFrame, saved_path: Path):
+    if isinstance(data, np.ndarray):
+        assert len(data.shape) == 2
+        df = pd.DataFrame(data, columns=np.arange(data.shape[1]))
+    else:
+        df = data
+    df.to_csv(saved_path, index=False)
 
 
 
 def plot_examples_WF(dataset: dict, picked:str, num_examples: int | None = None):
     fig = plt.figure(figsize=(9, 3.2), layout="constrained")
     for cell_type, color in zip(("PTN", "INT"), ("#D55E00", "#0072B2")):
-        waveforms = dataset[picked][dataset['neuron_type']==cell_type][:num_examples]
+        waveforms = dataset[picked][dataset['labels']==cell_type][:num_examples]
         if num_examples:
             waveforms = waveforms[:num_examples]
         # phase_results.loc[phase_results["cell_type"].eq(cell_type)].head(n_examples)
