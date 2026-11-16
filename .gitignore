@@ -7,5 +7,6 @@ __pycache__/
 /tests/*
 !/tests/test_models.py
 !/tests/test_waveform_features.py
+!/tests/test_waveform_preprocessing.py
 !/tests/test_cellexplorer.py
 !/tests/test_sukman2022.py
