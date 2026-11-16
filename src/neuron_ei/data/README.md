@@ -32,6 +32,15 @@ Sources: [paper](https://doi.org/10.1523/ENEURO.0265-22.2022),
 [dataset](https://doi.org/10.5281/zenodo.7273925),
 [source scripts](https://github.com/EranStarkLab/SpatiotemporalSpiking).
 
+The dataset only provide raw data with detailed spike times for one session. Other sessions only have mean spike waveform.
+
+||PV|PYR|
+|--|--|--|
+|CA1|72|377|
+|Neocortex|29|34|
+
+'Shank' is the physical probe shanke that record the neuron, each has 8 recording channels.
+
 ### Folder contents
 
 The two `clusters_data*` directories are under `postprocess_data/`.
@@ -62,8 +71,14 @@ chunk-based features. The loaders ignore these CSVs.
   detrending, automatic sorting and manual adjustment already occurred.
   Loading preserves the stored samples, amplitudes and polarity.
 - **Light exclusion:** saved means exclude light intervals plus 10 ms on each
-  side. Individual-spike loading keeps all events by default;
-  `remove_light=True` applies that exclusion, including interval endpoints.
+  side. Both loaders keep all recorded spike times by default;
+  `remove_light=True` excludes those intervals, including endpoints, without
+  changing the saved mean waveforms.
+- **Spike-time coverage:** the demo shank supplies times for 15 non-noise
+  clusters, including **5 of the 512 units with means** (cluster IDs 2, 3, 6,
+  10 and 11). `load_raw_sukman2022()` returns aligned `spike_times_s` vectors
+  and a `has_spike_times` flag. The other 507 trains are `np.nan`, distinct
+  from a supplied train with zero selected events, which is an empty vector.
 - **Mean collection:** 411 PYR and 101 PV units; 449 CA1 and 63 neocortical.
   PYR labels use excitatory connectivity; PV combines optical activation and
   inhibitory connectivity. The loaders retain these source labels.
@@ -71,6 +86,7 @@ chunk-based features. The loaders ignore these CSVs.
 ### Loading
 
 ```python
+import numpy as np
 from neuron_ei.data.sukman2022 import (
     read_sukman2022_overview, load_sukman2022_spikes, load_raw_sukman2022,
 )
@@ -82,6 +98,9 @@ spikes["spike_times_ms"]              # Session-relative timestamps in ms.
 means = load_raw_sukman2022()         # All 512 saved unit averages.
 means["multichannelWF"].shape         # (512, 8, 32).
 means["originalWF"].shape             # (512, 32), main channel per unit.
+means["has_spike_times"].sum()        # 5 units with recorded spike times.
+i = np.flatnonzero(means["has_spike_times"])[0]
+means["spike_times_s"][i]             # Session-relative timestamps in seconds.
 ```
 
 `originalWF` selects the channel with the largest peak-to-peak range;

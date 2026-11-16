@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 import numpy as np
-import seaborn as sns
+
 import matplotlib.pyplot as plt
 
 
@@ -38,6 +38,7 @@ def plot_WF(
     waveforms: np.ndarray,
     fs_hz: int,
     n_examples: int | None = None,
+    *,
     title: str | None = None,
     **kwargs,
 ):
@@ -63,24 +64,4 @@ def plot_WF(
         ylabel="Mean waveform",
     )
 
-    return fig, ax
-
-def plot_corr_matrix(corr_matrix):
-    fig, ax = plt.subplots(figsize=(8, 6), layout="constrained")
-
-    mask = np.triu(np.ones_like(corr_matrix, dtype=bool), k=1)
-
-    sns.heatmap(
-        corr_matrix,
-        mask=mask,
-        annot=True,
-        fmt=".2f",
-        cmap="coolwarm",
-        vmin=-1,
-        vmax=1,
-        center=0,
-        square=True,
-    )
-
-    ax.set_title("Feature Correlation Matrix")
     return fig, ax

@@ -1,4 +1,6 @@
 """ Waveform features from preprocessed spikes."""
+from functools import cached_property
+
 import numpy as np
 import pandas as pd
 from scipy.interpolate import CubicSpline
@@ -17,8 +19,10 @@ class WaveformFeatures:
     5. **Amplitude**: the unsigned difference between the minimum and maximum 
     6. **Slope gradient**: the gradient at time x of the waveform before the trough (depolarizing slope), following the trough (recovery slope or repolarizing slope) and following the peak (end slope or hyperpolarizing slope) 
     
+    **NOTE**: Due to waveform variation, features depending on the post-trough period have to be tolerant with conditions with multiple peak, no peak but increasing, etc. Unavailable features like rep. time should be set NaN.
+
     Attributes:
-        waveforms (np.ndarray): 2D array with shape (n_neurons, n_timepoints)
+        waveforms (np.ndarray): 2D array with shape (n_neurons, n_timepoints), in arbitrary unit.
         fs_hz (int): sampling frequency after potential interpolating, in Hz.
     """
 
@@ -42,7 +46,7 @@ class WaveformFeatures:
             'rep_time_ms'       : self._rep_time_ms(),
             'peak_trough_ratio' : self._peak_trough_ratio(),
             'amplitude'         : self._amplitudes(),
-            'end_slope'         : self._slope_gradient(t_target_ms=end_t_ms),
+            'end_slope'         : self._end_slope(end_t_ms),
         }
         return pd.DataFrame(dicts)
 
@@ -68,33 +72,60 @@ class WaveformFeatures:
     def trough_times(self):
         return self.waveforms.argmin(axis=-1)
     
-    @property
+    @cached_property
     def cubic_spline(self) -> list:
-        return [CubicSpline(self.time_seq_ms, wf) for wf in self.waveforms]
+        """Build and cache one spline per neuron for this instance.
+
+        Waveforms and ``fs_hz`` must remain unchanged after the first access.
+
+        Returns:
+            list: One CubicSpline per neuron, mapping time in ms to waveform
+                amplitude in the input units.
+        """
+        time_ms = self.time_seq_ms
+        return [CubicSpline(time_ms, wf) for wf in self.waveforms]
 
     @property
     def inflec_times(self):
-        inflec_times = self.find_critical_point(start=self.post_peaks_times, target='min')
-        nan_indices = np.argwhere(np.isnan(inflec_times))
-        if nan_indices.size == 0:
-            return inflec_times
-        else:   
-            # turn to find the point where the value is close to baseline enough
-            times = self.find_value_point(np.zeros_like(nan_indices), start=self.post_peaks_times)
-            inflec_times[nan_indices] = times
-        return inflec_times
+        """Inflection time where either the slope is zero or the value drops back to baseline.
+
+        Returns:
+            np.ndarray: 1D array. NaN for invalid results.
+        """
+        times = self.find_critical_point(
+            target="min", start=self.post_peaks_times
+        )
+        missing = np.isnan(times)
+        if missing.any():
+            baseline_times = self.find_value_point(
+                np.zeros(self.n_neurons),
+                start=self.post_peaks_times,
+            )
+            times[missing] = baseline_times[missing]
+
+        return times
 
     def cal_post_peak(self):
-        """Get the post spike peak."""
-        peak_times = self.find_critical_point(start=self.trough_times, target='max')
-        peaks = np.asarray([self.waveforms[i, t] for i, t in enumerate(peak_times)])
+        """Get the post spike peak. 
+
+        It calculates the first critical point after trough that has non-negative value. If unavailable, it directly use the end time. (Assuming that the waveform must rise beyond 0 after the trough)
+        
+        """ 
+        # fine the zero points
+        zero_times = self.find_value_point(np.zeros(self.n_neurons), start=self.trough_times)
+        # find the post peak time (not-critical direclty use the ending)
+        peak_times = self.find_critical_point(target='max', start=zero_times)
+        peak_times[np.where(np.isnan(peak_times))] = self.len_spike - 1 
+        peak_times = peak_times.astype(np.intp)
+        
+        peaks = self.waveforms[np.arange(self.n_neurons), peak_times]
 
         self.post_peaks = peaks
         self.post_peaks_times = peak_times
 
     # ------- Helper -------
     
-    def find_critical_point(self, start: np.ndarray, target: str):
+    def find_critical_point(self, target: str, start: np.ndarray, end: np.ndarray | None = None):
         """Find the stationary timepoint with 1st gradient equals 0 from a given starting time, using cubic spline to compute the gradients.
 
         Args:
@@ -107,48 +138,85 @@ class WaveformFeatures:
             np.ndarray: 1D array with shape (n_neurons,). The found starionary time points.
         """
         assert target in ['max', 'min'], "Please appoint the target: 'max' or 'min'."
-        times = []
-        for i, start_t in enumerate(start):
-            if start_t == self.len_spike:
-                times.append(np.nan)
+        if end is None:
+            end = np.full(self.n_neurons, self.len_spike)
+
+        times = np.full(self.n_neurons, np.nan)
+        splines = self.cubic_spline
+        for i in range(self.n_neurons):
+            start_t, end_t = start[i], end[i]
+            if not np.isfinite(start_t) or start_t >= self.len_spike-1 or not np.isfinite(end_t) or end_t > self.len_spike:
                 continue
             # use slope to find the peak
-            spline = self.cubic_spline[i]
-            pre_slope = spline.derivative(1)((start_t + 1) / self.fs_hz * 1000)
-            time = np.nan
-            for t in np.arange(start_t + 2, self.len_spike):
-                t_ms = t / self.fs_hz * 1000
-                slope = spline.derivative(1)(t_ms)
-                sec_grad = spline.derivative(2)(t_ms)
-                if slope * pre_slope <= 0:
-                    if (target=='max' and sec_grad < 0) or (target=='min' and sec_grad > 0):
-                        time = t
-                    else:
-                        raise ValueError("Mismatch between the target and computed 2nd gradient.")  
-                    break
-            times.append(time)
+            spline = splines[i]
+            start_t_ms = start_t / self.fs_hz * 1000
+            end_t_ms = end_t / self.fs_hz * 1000
+            roots_ms = spline.derivative(1).roots(extrapolate=False)
+            roots_ms = roots_ms[
+                np.isfinite(roots_ms)
+                & (roots_ms > start_t_ms)
+                & (roots_ms <= end_t_ms)
+            ]
+
+            curvature = spline.derivative(2)(roots_ms)
+            matches = curvature < 0 if target == "max" else curvature > 0
+            candidates_ms = roots_ms[matches]
+
+            if candidates_ms.size:
+                times[i] = np.rint(candidates_ms.min() / 1000 * self.fs_hz)
+
+        return times
+
+    def find_value_point(self, target_values: np.ndarray, start: np.ndarray, end: np.ndarray | None = None):
+        """Find the time point of given values, within the given time range.
+        
+        It use the subic spline fits to find the theoretical point, then find its nearest sample.
+        """
+        if end is None:
+            end = np.full(self.n_neurons, self.len_spike)
+
+        times = np.full(self.n_neurons, np.nan)
+        splines = self.cubic_spline
+        for i in range(self.n_neurons):
+            if not np.all(np.isfinite([target_values[i], start[i], end[i]])):
+                continue
+            s, e = int(start[i]), int(end[i])
+            if not (0 <= s < e <= self.len_spike):
+                continue
+
+            spline = splines[i]
+            roots = spline.solve(y=target_values[i], extrapolate=False)
+            # convert time index into time range
+            sample_times = self.time_seq_ms[s:e]
+            roots = roots[(roots >= sample_times[0]) & (roots <= sample_times[-1])]
+            if roots.size == 0:
+                continue
+
+            # Find nearest sample index within the interval
+            idx = np.argmin(np.abs(sample_times - roots[0]))
+            times[i] = s + idx
+
         return np.asarray(times)
 
-    def find_value_point(self, target_values: np.ndarray, start: np.ndarray, end: np.ndarray | None = None, tolerance=0.01):
-        if end is None:
-            end = np.full_like(start, self.len_spike)
-        times = []
-        for i, (wf, start_t, end_t, target_val) in enumerate(zip(self.waveforms, start, end, target_values)):
-            time = np.nan
-            for t in np.arange(start_t, end_t):
-                if np.abs(wf[t] - target_val) <= tolerance:
-                    time = t
-                    break
-            times.append(time)
-        return times
+    def cal_slope_gradient(self, t_target_ms: np.ndarray):
+        """Compute the slope of waveform at given time point, using cubic spline."""
+        slopes = []
+        splines = self.cubic_spline
+        for i in np.arange(self.n_neurons):
+            slope = np.nan
+            if not np.isnan(t_target_ms[i]):
+                slope = splines[i].derivative(1)(t_target_ms[i])
+            slopes.append(slope)
+        return np.array(slopes)
 
     def validate_features(self):
         """Check the extracted features in ``results`` without modifying them.
 
-        Durations and width (ms), peak-to-trough ratio, and amplitude must
-        be strictly positive. All six features must be finite. ``end_slope``
-        may be negative, zero, or positive because its sign depends on the
-        measurement time.
+        NaN is allowed in every feature to represent unavailable measurements.
+        Infinite values are invalid. Nonmissing durations and width (ms),
+        peak-to-trough ratio, and amplitude must be strictly positive.
+        ``end_slope`` may be negative, zero, or positive because its sign
+        depends on the measurement time.
 
         Raises:
             ValueError: Invalid values were found; the message identifies
@@ -160,7 +228,7 @@ class WaveformFeatures:
         ]
         features = self.results[positive_features + ['end_slope']]
         invalid = pd.DataFrame(
-            ~np.isfinite(features.to_numpy()),
+            np.isinf(features.to_numpy()),
             index=features.index,
             columns=features.columns,
         )
@@ -172,8 +240,8 @@ class WaveformFeatures:
         ]
         if errors:
             raise ValueError(
-                "Features must be finite and, except for end_slope, strictly "
-                "positive. Invalid values: " + "; ".join(errors)
+                "Nonmissing features must be finite and, except for end_slope, "
+                "strictly positive. Invalid values: " + "; ".join(errors)
             )
 
     # ------- Features -------
@@ -190,38 +258,44 @@ class WaveformFeatures:
         return np.abs(troughs / peaks)
 
     def _amplitudes(self):
-        return np.abs(self.post_peaks - self.troughs)
+        return np.abs(self.waveforms.max(axis=-1) - self.waveforms.min(axis=-1))
 
     def _widths_ms(self):
-        """Width is calculated at the midpoint between baseline and trough"""
+        """Measure the trough width between its nearest half-height crossings.
+
+        Returns:
+            np.ndarray: Widths in ms, shape (n_neurons,). NaN when either
+                crossing lies outside the recorded waveform.
+        """
         half_trough = self.troughs / 2
-        widths = []
-        for i in range(self.n_neurons):
-            l = r = int(self.trough_times[i])    # find the time point from trough
-            while l > 0 and self.waveforms[i, l] < half_trough[i]:
-                l -= 1
-            while r < self.waveforms.shape[1] and self.waveforms[i, r] < half_trough[i]:
-                r += 1
-            width = (r-l) / self.fs_hz * 1000 # in ms
-            widths.append(width)
-        return np.array(widths)
+        widths = np.full(self.n_neurons, np.nan)
+        for i, trough_index in enumerate(self.trough_times):
+            waveform = self.waveforms[i]
+            left = right = int(trough_index)
+            while left > 0 and waveform[left] < half_trough[i]:
+                left -= 1
+            while right < self.len_spike - 1 and waveform[right] < half_trough[i]:
+                right += 1
+            if waveform[left] < half_trough[i] or waveform[right] < half_trough[i]:
+                continue
+            widths[i] = (right - left) / self.fs_hz * 1000
+        return widths
      
-    def _slope_gradient(self, t_target_ms: float):
-        """Compute the slope of waveform at given time point, using cubic spline."""
-        # how to determine the time? most define at 0.5ms after the trough, but 
+    def _end_slope(self, time_post_trough_ms = 0.5):
+        """End slope is defined as the slope at (normally) 0.5ms after the trough.
         
-        slopes = []
-        for wf in self.waveforms:
-            spline = CubicSpline(self.time_seq_ms, wf)
-            slope = spline.derivative(1)(t_target_ms)
-            slopes.append(slope)
-        return np.array(slopes)
-        # time_step = int(time_ms / 1000 * self.fs_hz)
-        # timepoints = self.trough_times + time_step
-        # gradient = (self.waveforms[:, timepoints+1] - self.waveforms[:, timepoints-1]) / 2
-        # return gradient
+        It may be correlated with duration, since a broad spike tend to have a more positive slope at the fixed time point. A separation line at around 0 is expected.
+        """
+        trough_times_ms = self.trough_times / self.fs_hz * 1000 # in ms
+        target_times_ms = trough_times_ms + time_post_trough_ms
+        target_times_ms[target_times_ms > self.time_seq_ms[-1]] = np.nan
+
+        return self.cal_slope_gradient(target_times_ms)
 
     def _rep_time_ms(self):
-        """Repolarization time is caculated as the time from the post-spike peak to the following inflection time."""
-        return self.inflec_times - self.post_peaks_times
+        """Repolarization time is caculated as the time from the post-spike peak to the following inflection time. 
+        
+        NaN for those have NaN inflection times. See :meth:`~neuron_ei.features.WaveformFeatures.inflec_times`.
+        """
+        return (self.inflec_times - self.post_peaks_times) / self.fs_hz * 1000  # in ms
         

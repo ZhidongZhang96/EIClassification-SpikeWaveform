@@ -8,16 +8,20 @@ import pandas as pd
 from scipy.interpolate import CubicSpline
 
 
-def prepare_WF(waveforms: np.ndarray, fs_hz: int, func: str='median', upSampling=True):
-    waveforms = center_spikes(waveforms, func)
+def prepare_WF(waveforms: np.ndarray, fs_hz: int, func: str='median', upsampling_factor: int | None = None):
+    waveforms = center_spikes(waveforms, func=func)
     waveforms = normalized_spikes(waveforms)
-    if upSampling:
-        waveforms, fs_hz = upsampling_spikes(waveforms, fs_hz)
-    return waveforms, fs_hz
+    if upsampling_factor:
+        waveforms, fs_hz = upsampling_spikes(waveforms, fs_hz, upsampling_factor)
+        return waveforms, fs_hz
+    else: 
+        return waveforms
 
 
-def center_spikes(waveforms: np.ndarray, func: str='median') -> np.ndarray:
-    """Center the waveforms by their baseline.
+def center_spikes(waveforms: np.ndarray, 
+                  *,
+                  func: str='median') -> np.ndarray:
+    """Center the waveforms by their baseline. TODO: to define the 'baseline' period used for computing the baseline
 
     Args:
         waveforms (np.ndarray):
@@ -28,6 +32,8 @@ def center_spikes(waveforms: np.ndarray, func: str='median') -> np.ndarray:
     Returns:
         np.ndarray: The centered waveforms
     """
+    n_timepoints = waveforms.shape[1]
+    
     baseline = getattr(np, func)(waveforms, axis=-1, keepdims=True) 
     return waveforms - baseline
 
@@ -45,7 +51,9 @@ def normalized_spikes(waveforms: np.ndarray) -> np.ndarray:
 
 
 def upsampling_spikes(waveforms: np.ndarray, fs_hz: int, factor = 10) -> tuple[np.ndarray, int]:
-    """Interpolate the waveforms by spline
+    """Interpolate the waveforms by spline 
+
+    **NOTE: Remember to fix the SINGLE sampling rate shared by all dataset for downstream analysis !!** 
 
     Args:
         waveforms (np.ndarray): 

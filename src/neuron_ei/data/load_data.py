@@ -13,7 +13,6 @@ from neuron_ei.utils import get_data_path
 from neuron_ei.data.acorn import load_raw_acorn
 from neuron_ei.data.sukman2022 import load_raw_sukman2022
 
-# TODO
 RAW_DATA_LOADER = {
     'Human':{
 
