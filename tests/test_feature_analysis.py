@@ -1,0 +1,250 @@
+from dataclasses import replace
+from itertools import permutations
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.stats import linregress, spearmanr
+from sklearn.feature_selection import mutual_info_regression
+
+from neuron_ei.features.analysis import (
+    analyze_feature_associations,
+    analyze_feature_discrimination,
+    mi_rho_permutation_p,
+    mutual_info,
+    t_test,
+    u_test_auc,
+)
+from neuron_ei.features.plot import plot_association_heatmap, plot_mi_vs_spearman
+
+
+def test_association_estimates_and_complete_pair_counts():
+    x = np.linspace(-1, 1, 101)
+    features = pd.DataFrame({
+        "x": x, "cubic": x**3, "square": x**2, "constant": 1,
+        "sparse": np.r_[0.0, 1.0, 2.0, np.full(98, np.inf)],
+    })
+    features.loc[0, "cubic"] = np.nan
+    result = analyze_feature_associations(features, n_permutations=0)
+
+    for matrix in (result.spearman, result.mi, result.n_obs):
+        pd.testing.assert_frame_equal(matrix, matrix.T)
+        assert matrix.columns.equals(features.columns)
+    assert result.spearman.at["x", "cubic"] == pytest.approx(1)
+    assert result.spearman.at["x", "square"] == pytest.approx(0, abs=0.02)
+    assert result.mi.at["x", "square"] > 0.5
+    assert result.n_obs.at["x", "cubic"] == 100
+    assert result.n_obs.at["cubic", "sparse"] == 2
+    assert np.isnan(result.mi.at["cubic", "sparse"])
+    assert np.isnan(result.spearman.at["x", "constant"])
+    assert result.mi.at["x", "constant"] == 0
+    assert result.n_obs.at["sparse", "sparse"] == 3
+    assert result.spearman_p is None
+    assert result.mi_p is None
+    assert result.spearman_p_adjusted is None
+    assert result.mi_p_adjusted is None
+
+
+def test_pair_p_values_match_the_same_reference_shuffles():
+    x = np.array([1, 1, 2, 4, 5, 6, 8, 9, 10], dtype=float)
+    y = np.array([4, 2, 1, 8, 5, 4, 8, 9, 1], dtype=float)
+    seed, n_permutations = 12, 31
+    rng = np.random.default_rng(seed)
+    orders = [rng.permutation(x.size) for _ in range(n_permutations)]
+
+    def estimate_mi(values):
+        return mutual_info_regression(x[:, None], values, n_neighbors=3, random_state=0)[0]
+
+    observed_rho = abs(spearmanr(x, y).statistic)
+    observed_mi = estimate_mi(y)
+    rho_hits = sum(abs(spearmanr(x, y[order]).statistic) >= observed_rho for order in orders)
+    mi_hits = sum(estimate_mi(y[order]) >= observed_mi for order in orders)
+
+    features = pd.DataFrame({"x": np.r_[x, np.inf], "y": np.r_[y, 0]})
+    result = analyze_feature_associations(features, n_permutations=n_permutations, random_state=seed)
+    repeated = analyze_feature_associations(features, n_permutations=n_permutations, random_state=seed)
+    assert result.spearman_p.at["x", "y"] == (1 + rho_hits) / (1 + n_permutations)
+    assert result.mi_p.at["x", "y"] == (1 + mi_hits) / (1 + n_permutations)
+    for matrix, repeated_matrix in ((result.spearman_p, repeated.spearman_p), (result.mi_p, repeated.mi_p)):
+        pd.testing.assert_frame_equal(matrix, repeated_matrix)
+        pd.testing.assert_frame_equal(matrix, matrix.T)
+        assert np.isnan(np.diag(matrix)).all()
+    assert result.random_state == seed
+    assert result.n_permutations == n_permutations
+
+
+def test_holm_adjusts_only_testable_unique_pairs_within_each_measure():
+    x = np.arange(12, dtype=float)
+    features = pd.DataFrame({"x": x, "reverse": -x, "square": x**2, "constant": 1})
+    result = analyze_feature_associations(features, n_permutations=31, p_adjust="holm")
+    assert np.isnan(result.spearman_p.at["x", "constant"])
+    assert result.mi_p.at["x", "constant"] == 1
+
+    upper = np.triu_indices(len(features.columns), k=1)
+    for raw, adjusted in (
+        (result.spearman_p, result.spearman_p_adjusted),
+        (result.mi_p, result.mi_p_adjusted),
+    ):
+        raw_pairs = raw.to_numpy()[upper]
+        adjusted_pairs = adjusted.to_numpy()[upper]
+        testable = np.isfinite(raw_pairs)
+        sorted_indices = np.argsort(raw_pairs[testable])
+        sorted_raw = raw_pairs[testable][sorted_indices]
+        expected = np.minimum(np.maximum.accumulate(sorted_raw * np.arange(testable.sum(), 0, -1)), 1)
+        np.testing.assert_allclose(adjusted_pairs[testable][sorted_indices], expected)
+        assert np.isnan(adjusted_pairs[~testable]).all()
+        pd.testing.assert_frame_equal(adjusted, adjusted.T)
+
+
+def test_discrimination_preserves_existing_statistics_and_positive_class():
+    features = pd.DataFrame({"width": [1, 2, 0, 4, 6, 5, np.nan]})
+    labels = np.array(["PV"] * 3 + ["PYR"] * 4)
+    result = analyze_feature_discrimination(features, labels, positive_label="PV")
+    u = u_test_auc(features, labels, positive_label="PV").rename(columns={"p_value": "u_p_value"})
+    t = t_test(features, labels, positive_label="PV").rename(columns={"p_value": "t_p_value"})
+    pd.testing.assert_frame_equal(result[u.columns], u)
+    pd.testing.assert_frame_equal(result[t.columns], t)
+    assert result.at["width", "auc"] == 0
+    assert result.at["width", "mean_difference"] < 0
+
+
+def test_heatmap_stars_and_labels_follow_the_selected_p_value_matrix():
+    columns = list("abcd")
+    x = np.arange(12)
+    result = analyze_feature_associations(
+        pd.DataFrame(dict.fromkeys(columns, x)), n_permutations=0
+    )
+    probabilities = pd.DataFrame(np.nan, index=columns, columns=columns)
+    for first, second, value in (("a", "b", 0.0005), ("a", "c", 0.001), ("a", "d", 0.01), ("b", "c", 0.05)):
+        probabilities.loc[first, second] = probabilities.loc[second, first] = value
+    result = replace(result, spearman_p=probabilities, spearman_p_adjusted=probabilities * 100)
+    fig, ax = plot_association_heatmap(result, metric="spearman")
+    adjusted_fig, adjusted_ax = plot_association_heatmap(result, metric="spearman", adjusted=True)
+    try:
+        annotations = [text.get_text() for text in ax.texts]
+        assert len(annotations) == 10
+        assert annotations.count("1.00 ***") == 1
+        assert annotations.count("1.00 **") == 1
+        assert annotations.count("1.00 *") == 1
+        assert "Permutation p-values" in ax.get_xlabel()
+        assert "Holm" not in ax.get_xlabel()
+        assert "Holm-adjusted permutation p-values" in adjusted_ax.get_xlabel()
+        assert all("*" not in text.get_text() for text in adjusted_ax.texts)
+    finally:
+        plt.close(fig)
+        plt.close(adjusted_fig)
+
+
+def test_scatter_fits_each_finite_pair_once():
+    result = analyze_feature_associations(pd.DataFrame(np.eye(3)), n_permutations=0)
+    rho = pd.DataFrame([[1, -0.1, 0.4], [-0.1, 1, 0.7], [0.4, 0.7, 1]])
+    mi = pd.DataFrame([[np.nan, 1.2, 1.8], [1.2, np.nan, 2.4], [1.8, 2.4, np.nan]])
+    fig, ax = plot_mi_vs_spearman(replace(result, spearman=rho, mi=mi))
+    constant_fig, constant_ax = plot_mi_vs_spearman(replace(result, spearman=rho, mi=mi * 0))
+    try:
+        np.testing.assert_allclose(ax.collections[0].get_offsets(), [[0.1, 1.2], [0.4, 1.8], [0.7, 2.4]])
+        np.testing.assert_allclose(ax.lines[0].get_ydata(), [1.2, 2.4])
+        fit_label = ax.get_legend().get_texts()[0].get_text()
+        assert "slope = 2.000" in fit_label
+        assert "R² = 1.000" in fit_label
+        assert len(constant_ax.lines) == 0
+    finally:
+        plt.close(fig)
+        plt.close(constant_fig)
+
+
+def test_scatter_skips_fit_when_perfect_ranks_differ_only_by_roundoff():
+    x = np.arange(10, dtype=float)
+    features = pd.DataFrame({"x": x, "square": np.r_[x[:9]**2, np.nan], "cube": x**3})
+    result = analyze_feature_associations(features, n_permutations=0)
+    fig, ax = plot_mi_vs_spearman(result)
+    try:
+        assert len(ax.collections[0].get_offsets()) == 3
+        assert len(ax.lines) == 0
+    finally:
+        plt.close(fig)
+
+
+def test_reordering_columns_preserves_associations_for_tied_features():
+    features = pd.DataFrame({
+        "x": [1, 2, 1, 2, 2, 1, 2, 2],
+        "y": [2, 2, 1, 2, 2, 1, 2, 2],
+        "z": [2, 1, 3, 9, 5, 3, 1, 1],
+    })
+    first = analyze_feature_associations(features, n_permutations=199)
+    reordered = analyze_feature_associations(features[["z", "y", "x"]], n_permutations=199)
+    for name in ("spearman", "mi", "n_obs", "spearman_p", "mi_p"):
+        original_matrix = getattr(first, name)
+        reordered_matrix = getattr(reordered, name)
+        assert reordered_matrix.columns.tolist() == ["z", "y", "x"]
+        pd.testing.assert_frame_equal(
+            original_matrix, reordered_matrix.reindex_like(original_matrix)
+        )
+
+
+def test_mutual_information_is_returned_in_bits():
+    x = np.arange(16, dtype=float)
+    y = x**2
+    features = pd.DataFrame({"x": x, "y": y})
+    expected = mutual_info_regression(x[:, None], y, n_neighbors=3, random_state=0)[0] / np.log(2)
+    result = analyze_feature_associations(features, n_permutations=0)
+    assert result.mi.at["x", "y"] == pytest.approx(expected)
+    assert mutual_info(features).at["x", "y"] == pytest.approx(expected)
+
+
+def test_heatmaps_share_the_positive_color_ramp_with_distinct_bounds():
+    x = np.arange(16, dtype=float)
+    result = analyze_feature_associations(pd.DataFrame({"x": x, "y": x**2}), n_permutations=0)
+    corr_fig, corr_ax = plot_association_heatmap(result, metric="spearman")
+    mi_fig, mi_ax = plot_association_heatmap(result, metric="mi")
+    try:
+        corr, mi = corr_ax.collections[0], mi_ax.collections[0]
+        assert corr.get_clim() == (-1, 1)
+        assert mi.get_clim() == (0, result.mi.at["x", "y"])
+        np.testing.assert_allclose(mi.cmap(0.0), corr.cmap(0.5))
+        np.testing.assert_allclose(mi.cmap(1.0), corr.cmap(1.0))
+        assert mi.colorbar.ax.get_ylabel() == "MI (bits)"
+    finally:
+        plt.close(corr_fig)
+        plt.close(mi_fig)
+
+
+def test_scatter_p_value_matches_feature_label_permutations():
+    result = analyze_feature_associations(pd.DataFrame(np.eye(4)), n_permutations=0)
+    rho = np.eye(4)
+    upper = np.triu_indices(4, k=1)
+    rho[upper] = [0.29, -0.80, 0.45, 0.36, -0.62, 0.93]
+    rho[(upper[1], upper[0])] = rho[upper]
+    mi = 0.1 + 1.3 * np.abs(rho)
+    np.fill_diagonal(mi, np.nan)
+    result = replace(result, spearman=pd.DataFrame(rho), mi=pd.DataFrame(mi))
+    observed = abs(linregress(np.abs(rho[upper]), mi[upper]).rvalue)
+    permuted = [
+        abs(linregress(np.abs(rho[upper]), mi[np.ix_(order, order)][upper]).rvalue)
+        for order in permutations(range(4))
+    ]
+    expected = sum(value >= observed or np.isclose(value, observed) for value in permuted) / 24
+    assert mi_rho_permutation_p(result) == pytest.approx(expected)
+
+    fig, ax = plot_mi_vs_spearman(result)
+    try:
+        assert f"$p$ = {expected:.3g}" in ax.get_legend().get_texts()[0].get_text()
+        assert ax.get_ylabel() == "MI (bits)"
+    finally:
+        plt.close(fig)
+
+    incomplete = result.mi.copy()
+    incomplete.iloc[0, 1] = incomplete.iloc[1, 0] = np.nan
+    assert np.isnan(mi_rho_permutation_p(replace(result, mi=incomplete)))
+
+    rng = np.random.default_rng(13)
+    sampled = [
+        abs(linregress(
+            np.abs(rho[upper]),
+            mi[np.ix_(order, order)][upper],
+        ).rvalue)
+        for order in (rng.permutation(4) for _ in range(11))
+    ]
+    expected_sampled = (1 + sum(v >= observed or np.isclose(v, observed) for v in sampled)) / 12
+    assert mi_rho_permutation_p(result, n_permutations=11, random_state=13) == pytest.approx(expected_sampled)

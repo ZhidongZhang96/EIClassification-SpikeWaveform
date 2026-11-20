@@ -1,6 +1,18 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Literal
+
 import numpy as np
 import seaborn as sns
 import matplotlib.pyplot as plt
+from matplotlib.axes import Axes
+from matplotlib.colors import ListedColormap
+from matplotlib.figure import Figure
+from scipy.stats import linregress
+
+if TYPE_CHECKING:
+    from neuron_ei.features.analysis import FeatureAssociations
+
 
 def plot_wf_feat_distri(features_df, labels,
                         *,
@@ -66,7 +78,7 @@ def plot_wf_feat_distri(features_df, labels,
         plt.show()
 
 
-def plot_corr_matrix(corr_matrix):
+def plot_matrix(corr_matrix, vmin=-1, vmax=1):
     fig, ax = plt.subplots(figsize=(8, 6), layout="constrained")
 
     mask = np.triu(np.ones_like(corr_matrix, dtype=bool), k=1)
@@ -77,11 +89,109 @@ def plot_corr_matrix(corr_matrix):
         annot=True,
         fmt=".2f",
         cmap="coolwarm",
-        vmin=-1,
-        vmax=1,
+        vmin=vmin,
+        vmax=vmax,
         center=0,
         square=True,
     )
+    return fig, ax
 
-    ax.set_title("Feature Correlation Matrix")
+
+def plot_association_heatmap(
+    result: FeatureAssociations,
+    *,
+    metric: Literal["spearman", "mi"],
+    adjusted: bool = False,
+) -> tuple[Figure, Axes]:
+    """Plot feature associations with stars from the selected p-value matrix.
+
+    Args:
+        result: Feature estimates and optional permutation p-values.
+        metric: Plot Spearman rank correlation or mutual information.
+        adjusted: Use the Holm-adjusted p-values when True.
+
+    Returns:
+        The Matplotlib figure and heatmap axes.
+
+    Raises:
+        ValueError: The metric is unknown, the feature table has no columns,
+            or adjusted p-values were requested but are unavailable.
+    """
+    cmap = plt.get_cmap("RdBu_r")
+    if metric == "spearman":
+        matrix = result.spearman
+        p_values = result.spearman_p_adjusted if adjusted else result.spearman_p
+        title = "Spearman rank correlation"
+        color_options = {"cmap": cmap, "vmin": -1, "vmax": 1}
+        color_label = "Spearman ρ"
+    elif metric == "mi":
+        matrix = result.mi
+        p_values = result.mi_p_adjusted if adjusted else result.mi_p
+        title = "Mutual information"
+        vmax = matrix.max().max()
+        positive_cmap = ListedColormap(cmap(np.linspace(0.5, 1, 128)))
+        color_options = {"cmap": positive_cmap, "vmin": 0, "vmax": vmax if vmax > 0 else 1}
+        color_label = "MI (bits)"
+    else:
+        raise ValueError("metric must be 'spearman' or 'mi'.")
+    if matrix.empty:
+        raise ValueError("At least one feature is required to plot a heatmap.")
+    if adjusted and p_values is None:
+        raise ValueError("Holm-adjusted p-values are unavailable. Run with p_adjust='holm'.")
+
+    values = matrix.to_numpy()
+    mask = np.triu(np.ones(values.shape, dtype=bool), k=1) | ~np.isfinite(values)
+    annotations = np.full(values.shape, "", dtype=object)
+    probabilities = p_values.to_numpy() if p_values is not None else np.full(values.shape, np.nan)
+    thresholds = (0.05, 0.01, 0.001)
+    for row, col in zip(*np.where(~mask)):
+        n_stars = sum(probabilities[row, col] < threshold for threshold in thresholds)
+        annotations[row, col] = f"{values[row, col]:.2f}" + (" " + "*" * n_stars if n_stars else "")
+
+    fig, ax = plt.subplots(figsize=(8, 6), layout="constrained")
+    sns.heatmap(
+        matrix, mask=mask, annot=annotations, fmt="", square=True,
+        cbar_kws={"label": color_label}, ax=ax, **color_options,
+    )
+    ax.set_title(title)
+    if p_values is not None:
+        label = "Holm-adjusted permutation p-values" if adjusted else "Permutation p-values"
+        ax.set_xlabel(f"{label}\n* p < 0.05, ** p < 0.01, *** p < 0.001")
+    return fig, ax
+
+
+def plot_mi_vs_spearman(result: FeatureAssociations) -> tuple[Figure, Axes]:
+    """Plot MI against absolute Spearman correlation for each unique pair.
+
+    Args:
+        result: Pairwise association estimates in the same feature order.
+
+    Returns:
+        The Matplotlib figure and scatterplot axes. When at least three
+        pairs are available and both axes vary, the plot shows a descriptive
+        least-squares line with an intercept and its R². For complete
+        matrices it also shows a feature-label permutation p-value for R².
+    """
+    from neuron_ei.features.analysis import mi_rho_permutation_p
+
+    upper = np.triu_indices_from(result.spearman.to_numpy(), k=1)
+    rho = np.abs(result.spearman.to_numpy()[upper])
+    mi = result.mi.to_numpy()[upper]
+    finite = np.isfinite(rho) & np.isfinite(mi)
+    rho, mi = rho[finite], mi[finite]
+
+    fig, ax = plt.subplots(figsize=(6, 4), layout="constrained")
+    ax.scatter(rho, mi, color="#0072B2")
+    ax.set(xlabel="Spearman |ρ|", ylabel="MI (bits)")
+    # Mathematically identical correlations can differ by a few floating-point bits.
+    rank_tolerance = 4 * np.finfo(float).eps
+    if rho.size >= 3 and np.ptp(rho) > rank_tolerance and np.ptp(mi) > 0:
+        fit = linregress(rho, mi)
+        x_line = np.array([rho.min(), rho.max()])
+        label = f"slope = {fit.slope:.3f}\nR² = {fit.rvalue**2:.3f}"
+        p_value = mi_rho_permutation_p(result)
+        if np.isfinite(p_value):
+            label += f"\n$p$ = {p_value:.3g}"
+        ax.plot(x_line, fit.intercept + fit.slope * x_line, color="0.25", label=label)
+        ax.legend(frameon=False)
     return fig, ax

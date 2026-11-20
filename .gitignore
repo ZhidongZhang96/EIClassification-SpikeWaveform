@@ -10,3 +10,4 @@ __pycache__/
 !/tests/test_waveform_preprocessing.py
 !/tests/test_cellexplorer.py
 !/tests/test_sukman2022.py
+!/tests/test_feature_analysis.py
