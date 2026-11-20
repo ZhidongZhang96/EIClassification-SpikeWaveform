@@ -26,8 +26,10 @@ RAW_DATA_DIR = RAW_DATA_ROOT / "Rodent" / "Sukman & Stark, 2022"
 FS_HZ = 20_000
 N_CHANNELS = 8
 N_SAMPLES = 32
-LABELS = {-3: "Conflicting", -1: "Untagged", 0: "PV", 1: "PYR"}
+LABELS_MAP = {-3: "Conflicting", -1: "Untagged", 0: "PV", 1: "PYR"}
 REGIONS = {0: "Neocortex", 1: "CA1"}
+
+LABLES = ['PYR', 'PV']
 
 
 def read_sukman2022_overview(raw_data_dir: Path = RAW_DATA_DIR) -> pd.DataFrame:
@@ -76,7 +78,7 @@ def read_sukman2022_overview(raw_data_dir: Path = RAW_DATA_DIR) -> pd.DataFrame:
         frame["exc"].eq(1), np.where(inhibitory, -3, 1),
         np.where(inhibitory, 0, -1),
     )
-    frame["labels"] = frame["label_code"].map(LABELS)
+    frame["labels"] = frame["label_code"].map(LABELS_MAP)
     frame["regions"] = frame["region_code"].map(REGIONS)
     post = root / "postprocess_data"
     frame["has_mean_waveform"] = frame["unit_id"].isin(

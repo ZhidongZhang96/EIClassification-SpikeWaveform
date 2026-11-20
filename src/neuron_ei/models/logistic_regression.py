@@ -17,6 +17,7 @@ def build_pipeline(**classifier_params) -> Pipeline:
         An unfitted pipeline with steps named scaler and classifier.
     """
     classifier_params.setdefault("max_iter", 1000)
+    classifier_params.setdefault("random_state", 42)
     return Pipeline([
         ("scaler", StandardScaler()),
         ("classifier", LogisticRegression(**classifier_params)),

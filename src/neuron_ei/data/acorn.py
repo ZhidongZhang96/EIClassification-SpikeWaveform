@@ -12,6 +12,7 @@ RAW_DATA_PATH = RAW_DATA_ROOT / 'Monkey' / 'ACORN' / 'acorn-dataset.mat'
 # regions: M1 or SMA
 # neuron types: Pyramidal tract neuron (PTN) vs. Interneuron (INT)
 
+LABELS = ['PTN', 'INI']
 
 def load_raw_acorn(raw_data_path = RAW_DATA_PATH) -> dict:
     assert raw_data_path.exists(), f"Raw data was not found: {raw_data_path}."

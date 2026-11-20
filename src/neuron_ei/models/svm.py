@@ -14,6 +14,7 @@ def build_pipeline(**classifier_params) -> Pipeline:
     Returns:
         An unfitted pipeline with steps named scaler and classifier.
     """
+    classifier_params.setdefault("random_state", 42)
     return Pipeline([
         ("scaler", StandardScaler()),
         ("classifier", SVC(**classifier_params)),

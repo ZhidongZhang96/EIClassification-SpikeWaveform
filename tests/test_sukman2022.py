@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from scipy.io import savemat
+from scipy.io import loadmat, savemat
 
 from neuron_ei.data import sukman2022
 
@@ -36,6 +36,22 @@ def source(tmp_path):
     return tmp_path
 
 
+@pytest.fixture
+def timed_source(source):
+    """Include ragged, empty and unavailable trains without a binary spike file."""
+    tags = loadmat(source / "tags.mat", simplify_cells=True)
+    tags["filename"][-1] = "missing_session"
+    savemat(source / "tags.mat", {
+        key: value for key, value in tags.items() if not key.startswith("__")
+    })
+    means = source / "postprocess_data/clusters_data_wf_trans/mean_spikes"
+    for unit_id in ("session_with_underscore_3_3", "session_with_underscore_3_4",
+                    "missing_session_3_7"):
+        np.save(means / f"{unit_id}.npy", np.zeros((8, 32)))
+    (source / "raw_data/session_with_underscore/session_with_underscore.spk.3").unlink()
+    return source
+
+
 def test_overview_keeps_all_tag_statuses_and_reports_available_stages(source):
     overview = sukman2022.read_sukman2022_overview(source)
     assert overview["label_code"].tolist() == [1, 0, 0, -3, -1, 1]
@@ -48,7 +64,7 @@ def test_mean_loader_preserves_source_amplitude_and_selects_peak_to_peak_channel
     data = sukman2022.load_raw_sukman2022(source)
     assert data["unit_id"].tolist() == ["session_with_underscore_3_2"]
     assert data["labels"].tolist() == ["PYR"]
-    assert data["regions"].tolist() == ["neocortex"]
+    assert data["regions"].tolist() == ["Neocortex"]
     assert data["multichannelWF"].shape == (1, 8, 32)
     assert data["originalWF"].shape == (1, 32)
     assert data["main_channel"].tolist() == [2]
@@ -56,6 +72,33 @@ def test_mean_loader_preserves_source_amplitude_and_selects_peak_to_peak_channel
     np.testing.assert_allclose(data["time_ms"][[0, 1, -1]], [0, .05, 1.55])
     assert data["fs_hz"] == 20_000
     assert data["amplitude_unit"] == "ADC counts"
+
+
+def test_mean_loader_aligns_available_empty_and_missing_spike_trains(timed_source):
+    data = sukman2022.load_raw_sukman2022(timed_source)
+
+    assert data["unit_id"].tolist() == [
+        "session_with_underscore_3_2", "session_with_underscore_3_3",
+        "session_with_underscore_3_4", "missing_session_3_7",
+    ]
+    assert data["spike_times_s"].shape == (4,)
+    assert data["spike_times_s"].dtype == object
+    assert data["has_spike_times"].tolist() == [True, True, True, False]
+    np.testing.assert_allclose(data["spike_times_s"][0], [0, .01, .03, .045, .05])
+    np.testing.assert_allclose(data["spike_times_s"][1], [.02])
+    assert data["spike_times_s"][2].size == 0
+    assert np.isnan(data["spike_times_s"][3])
+    assert data["light_removed"] is False
+
+
+def test_mean_loader_optionally_excludes_light_without_losing_availability(timed_source):
+    data = sukman2022.load_raw_sukman2022(timed_source, remove_light=True)
+
+    np.testing.assert_allclose(data["spike_times_s"][0], [0, .05])
+    assert data["spike_times_s"][1].size == 0
+    assert data["has_spike_times"].tolist() == [True, True, True, False]
+    assert np.isnan(data["spike_times_s"][3])
+    assert data["light_removed"] is True
 
 
 def test_spikes_decode_time_major_binary_and_exclude_light_boundaries(source):
