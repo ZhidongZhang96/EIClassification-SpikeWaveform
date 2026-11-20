@@ -1,5 +1,5 @@
 {
-  "dataset": "acorn",
+  "dataset": "ACORN",
   "data_source": "/Users/eastos/Projects/Course/Rotation-SL/Extracellular-EI-Classification/data/raw/Monkey/ACORN/acorn-dataset.mat",
   "n_units": 87,
   "n_features": 6,

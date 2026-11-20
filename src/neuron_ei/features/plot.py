@@ -88,7 +88,7 @@ def plot_matrix(corr_matrix, vmin=-1, vmax=1):
         mask=mask,
         annot=True,
         fmt=".2f",
-        cmap="coolwarm",
+        cmap="vlag",
         vmin=vmin,
         vmax=vmax,
         center=0,
@@ -117,13 +117,13 @@ def plot_association_heatmap(
         ValueError: The metric is unknown, the feature table has no columns,
             or adjusted p-values were requested but are unavailable.
     """
-    cmap = plt.get_cmap("RdBu_r")
+    cmap = plt.get_cmap("vlag")
     if metric == "spearman":
         matrix = result.spearman
         p_values = result.spearman_p_adjusted if adjusted else result.spearman_p
         title = "Spearman rank correlation"
         color_options = {"cmap": cmap, "vmin": -1, "vmax": 1}
-        colorbar_options = {"label": "Spearman ρ", "ticks": [-1, 0, 1], "format": "%d"}
+        colorbar_options = {"label": "Spearman Correlation Coefficients ρ", "ticks": [-1, 0, 1], "format": "%d"}
     elif metric == "mi":
         matrix = result.mi
         p_values = result.mi_p_adjusted if adjusted else result.mi_p
@@ -131,7 +131,7 @@ def plot_association_heatmap(
         vmax = matrix.max().max()
         positive_cmap = ListedColormap(cmap(np.linspace(0.5, 1, 128)))
         color_options = {"cmap": positive_cmap, "vmin": 0, "vmax": vmax if vmax > 0 else 1}
-        colorbar_options = {"label": "MI (bits)"}
+        colorbar_options = {"label": "Mutual Information (bits)"}
     else:
         raise ValueError("metric must be 'spearman' or 'mi'.")
     if matrix.empty:
@@ -183,6 +183,8 @@ def plot_mi_vs_spearman(result: FeatureAssociations) -> tuple[Figure, Axes]:
     fig, ax = plt.subplots(figsize=(6, 4), layout="constrained")
     ax.scatter(rho, mi, color="#0072B2")
     ax.set(xlabel="Spearman |ρ|", ylabel="MI (bits)")
+    ax.set_ylim(bottom=-0.01)
+    ax.set_xlim(left=0,right=1)
     # Mathematically identical correlations can differ by a few floating-point bits.
     rank_tolerance = 4 * np.finfo(float).eps
     if rho.size >= 3 and np.ptp(rho) > rank_tolerance and np.ptp(mi) > 0:
@@ -192,6 +194,14 @@ def plot_mi_vs_spearman(result: FeatureAssociations) -> tuple[Figure, Axes]:
         p_value = mi_rho_permutation_p(result)
         if np.isfinite(p_value):
             label += f"\n$p$ = {p_value:.3g}"
-        ax.plot(x_line, fit.intercept + fit.slope * x_line, color="0.25", label=label)
+        ax.plot(x_line, fit.intercept + fit.slope * x_line, color="#0072B2", lw=1)
+
+        ax.text(
+            0.03, mi.max(), label,
+            fontsize=12,
+            color="black",
+            ha="left",
+            va="top"
+        )
         ax.legend(frameon=False)
     return fig, ax

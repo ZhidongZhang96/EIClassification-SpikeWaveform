@@ -21,7 +21,7 @@ RAW_DATA_LOADER = {
         'ACORN': load_raw_acorn
     },
     'Rodent': {
-        'Sukman & Stark, 2022': load_raw_sukman2022,
+        'Sukman2022': load_raw_sukman2022,
     }
 }
 

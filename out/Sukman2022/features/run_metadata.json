@@ -1,0 +1,34 @@
+{
+  "dataset": "Sukman2022",
+  "data_source": "/Users/eastos/Projects/Course/Rotation-SL/Extracellular-EI-Classification/data/raw/Rodent/Sukman & Stark, 2022",
+  "n_units": 512,
+  "n_features": 6,
+  "positive_label": "PYR",
+  "label_counts": {
+    "PYR": 411,
+    "PV": 101
+  },
+  "waveform_preparation": {
+    "source_field": "originalWF",
+    "native_fs_hz": 20000,
+    "prepared_fs_hz": 100000,
+    "func": "median",
+    "upsampling_factor": 5,
+    "baseline_windows_ms": null
+  },
+  "pairwise_inference": {
+    "n_permutations": 1999,
+    "seed": 0,
+    "p_adjust": null,
+    "shuffle": "Pooled neuron-level feature pairing",
+    "mutual_information_unit": "bits"
+  },
+  "mi_vs_absolute_spearman_fit": {
+    "n_pairs": 15,
+    "slope_bits_per_unit_rho": 3.7914854965119766,
+    "intercept_bits": -0.8153349932436073,
+    "r_squared": 0.5065631432451234,
+    "p_value": 0.002777777777777778,
+    "p_method": "Feature-label permutation of the MI matrix"
+  }
+}
