@@ -103,7 +103,7 @@ def plot_association_heatmap(
     metric: Literal["spearman", "mi"],
     adjusted: bool = False,
 ) -> tuple[Figure, Axes]:
-    """Plot feature associations with stars from the selected p-value matrix.
+    """Plot the strict lower triangle with stars from the selected p-value matrix.
 
     Args:
         result: Feature estimates and optional permutation p-values.
@@ -123,7 +123,7 @@ def plot_association_heatmap(
         p_values = result.spearman_p_adjusted if adjusted else result.spearman_p
         title = "Spearman rank correlation"
         color_options = {"cmap": cmap, "vmin": -1, "vmax": 1}
-        color_label = "Spearman ρ"
+        colorbar_options = {"label": "Spearman ρ", "ticks": [-1, 0, 1], "format": "%d"}
     elif metric == "mi":
         matrix = result.mi
         p_values = result.mi_p_adjusted if adjusted else result.mi_p
@@ -131,7 +131,7 @@ def plot_association_heatmap(
         vmax = matrix.max().max()
         positive_cmap = ListedColormap(cmap(np.linspace(0.5, 1, 128)))
         color_options = {"cmap": positive_cmap, "vmin": 0, "vmax": vmax if vmax > 0 else 1}
-        color_label = "MI (bits)"
+        colorbar_options = {"label": "MI (bits)"}
     else:
         raise ValueError("metric must be 'spearman' or 'mi'.")
     if matrix.empty:
@@ -140,7 +140,7 @@ def plot_association_heatmap(
         raise ValueError("Holm-adjusted p-values are unavailable. Run with p_adjust='holm'.")
 
     values = matrix.to_numpy()
-    mask = np.triu(np.ones(values.shape, dtype=bool), k=1) | ~np.isfinite(values)
+    mask = np.triu(np.ones(values.shape, dtype=bool)) | ~np.isfinite(values)
     annotations = np.full(values.shape, "", dtype=object)
     probabilities = p_values.to_numpy() if p_values is not None else np.full(values.shape, np.nan)
     thresholds = (0.05, 0.01, 0.001)
@@ -151,7 +151,7 @@ def plot_association_heatmap(
     fig, ax = plt.subplots(figsize=(8, 6), layout="constrained")
     sns.heatmap(
         matrix, mask=mask, annot=annotations, fmt="", square=True,
-        cbar_kws={"label": color_label}, ax=ax, **color_options,
+        cbar_kws=colorbar_options, ax=ax, **color_options,
     )
     ax.set_title(title)
     if p_values is not None:

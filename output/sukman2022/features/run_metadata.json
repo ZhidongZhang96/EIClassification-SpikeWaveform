@@ -1,0 +1,46 @@
+{
+  "dataset": "Sukman & Stark (2022)",
+  "data_source": "/Users/eastos/Projects/Course/Rotation-SL/Extracellular-EI-Classification/data/raw/Rodent/data_files",
+  "branch": "feature-analysis",
+  "commit": "ba6cbd5f409f4ac493daaa83297fb00e757c930a",
+  "loader_has_local_edits": true,
+  "n_units": 512,
+  "label_counts": {
+    "PYR": 411,
+    "PV": 101
+  },
+  "positive_label": "PYR",
+  "n_features": 6,
+  "waveform_preparation": {
+    "source_field": "originalWF",
+    "native_fs_hz": 20000,
+    "prepared_fs_hz": 100000,
+    "centering": "median",
+    "upsampling_factor": 5,
+    "baseline_windows_ms": null,
+    "end_slope_time_ms": 0.5
+  },
+  "missing_values_by_feature": {
+    "duration_ms": 0,
+    "width_ms": 0,
+    "rep_time_ms": 420,
+    "peak_trough_ratio": 0,
+    "amplitude": 0,
+    "end_slope": 0
+  },
+  "pairwise_inference": {
+    "n_permutations": 1999,
+    "seed": 0,
+    "p_adjust": null,
+    "shuffle": "Pooled neuron-level feature pairing",
+    "mutual_information_unit": "bits"
+  },
+  "mi_vs_absolute_spearman_fit": {
+    "n_pairs": 15,
+    "slope_bits_per_unit_rho": 3.7914854965119766,
+    "intercept_bits": -0.8153349932436073,
+    "r_squared": 0.5065631432451234,
+    "p_value": 0.002777777777777778,
+    "p_method": "Exact feature-label permutation of the MI matrix"
+  }
+}

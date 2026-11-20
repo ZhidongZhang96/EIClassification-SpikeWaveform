@@ -236,9 +236,11 @@ def analyze_feature_associations(
             for the unique testable pairs of each statistic.
 
     Returns:
-        Symmetric feature matrices. Undefined statistics and p-value
-        diagonals are NaN. MI requires four complete observations. For a
-        constant input with enough data, MI is zero and its p-value is one.
+        Symmetric feature matrices. Undefined statistics and the diagonals
+        of the estimates and p-values are NaN. The count diagonal gives
+        the number of finite rows per feature. MI requires four complete
+        observations. A constant input with enough data has MI zero and
+        p-value one.
 
     Raises:
         ValueError: Feature names are duplicated, n_permutations is outside
@@ -261,11 +263,7 @@ def analyze_feature_associations(
     mi_p = np.full(shape, np.nan) if n_permutations else None
     rng = np.random.default_rng(random_state)
 
-    for idx, feature in enumerate(values.T):
-        finite = feature[np.isfinite(feature)]
-        n_obs[idx, idx] = finite.size
-        if finite.size >= 2 and np.any(finite != finite[0]):
-            spearman[idx, idx] = 1.0
+    np.fill_diagonal(n_obs, np.isfinite(values).sum(axis=0))
 
     # A fixed traversal gives each named pair the same shuffles and MI
     # estimator orientation when the display order of the features changes.

@@ -1,0 +1,7 @@
+feature,duration_ms,width_ms,rep_time_ms,peak_trough_ratio,amplitude,end_slope
+duration_ms,,0.0005,0.0275,0.0005,0.0005,0.0005
+width_ms,0.0005,,0.003,0.0005,0.0005,0.0005
+rep_time_ms,0.0275,0.003,,0.0045,0.009,0.0005
+peak_trough_ratio,0.0005,0.0005,0.0045,,0.0005,0.0005
+amplitude,0.0005,0.0005,0.009,0.0005,,0.0005
+end_slope,0.0005,0.0005,0.0005,0.0005,0.0005,

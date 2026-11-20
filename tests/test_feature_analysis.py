@@ -31,6 +31,7 @@ def test_association_estimates_and_complete_pair_counts():
     for matrix in (result.spearman, result.mi, result.n_obs):
         pd.testing.assert_frame_equal(matrix, matrix.T)
         assert matrix.columns.equals(features.columns)
+    assert np.isnan(np.diag(result.spearman)).all()
     assert result.spearman.at["x", "cubic"] == pytest.approx(1)
     assert result.spearman.at["x", "square"] == pytest.approx(0, abs=0.02)
     assert result.mi.at["x", "square"] > 0.5
@@ -118,12 +119,15 @@ def test_heatmap_stars_and_labels_follow_the_selected_p_value_matrix():
     probabilities = pd.DataFrame(np.nan, index=columns, columns=columns)
     for first, second, value in (("a", "b", 0.0005), ("a", "c", 0.001), ("a", "d", 0.01), ("b", "c", 0.05)):
         probabilities.loc[first, second] = probabilities.loc[second, first] = value
-    result = replace(result, spearman_p=probabilities, spearman_p_adjusted=probabilities * 100)
+    result = replace(
+        result, spearman=pd.DataFrame(1.0, index=columns, columns=columns),
+        spearman_p=probabilities, spearman_p_adjusted=probabilities * 100,
+    )
     fig, ax = plot_association_heatmap(result, metric="spearman")
     adjusted_fig, adjusted_ax = plot_association_heatmap(result, metric="spearman", adjusted=True)
     try:
         annotations = [text.get_text() for text in ax.texts]
-        assert len(annotations) == 10
+        assert len(annotations) == 6
         assert annotations.count("1.00 ***") == 1
         assert annotations.count("1.00 **") == 1
         assert annotations.count("1.00 *") == 1
@@ -201,6 +205,9 @@ def test_heatmaps_share_the_positive_color_ramp_with_distinct_bounds():
     try:
         corr, mi = corr_ax.collections[0], mi_ax.collections[0]
         assert corr.get_clim() == (-1, 1)
+        corr_fig.canvas.draw()
+        assert corr.colorbar.get_ticks().tolist() == [-1, 0, 1]
+        assert [tick.get_text() for tick in corr.colorbar.ax.get_yticklabels()] == ["-1", "0", "1"]
         assert mi.get_clim() == (0, result.mi.at["x", "y"])
         np.testing.assert_allclose(mi.cmap(0.0), corr.cmap(0.5))
         np.testing.assert_allclose(mi.cmap(1.0), corr.cmap(1.0))
