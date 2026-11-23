@@ -1,6 +1,7 @@
 """Nested cross-validation, label permutation tests, and final model fitting."""
 
 from numbers import Integral
+from time import perf_counter
 from typing import Any
 
 import numpy as np
@@ -84,6 +85,9 @@ def train_and_evaluate(
             - `best_params`: Dictionary of parameters selected on
             all original data.
 
+            - `runtime_without_permutations_s`: Wall-clock time (float, seconds)
+              for observed nested CV and final full-data tuning and refitting.
+
             - `permutation_results`: Empty dictionary when disabled;
             otherwise maps each metric name to a dictionary containing:
 
@@ -99,6 +103,7 @@ def train_and_evaluate(
             encounters non-finite outer scores, or scikit-learn rejects a
             fitting or scoring configuration.
     """
+    observed_started = perf_counter()
     if not isinstance(n_permutations, Integral) or n_permutations < 0:
         raise ValueError("n_permutations must be a non-negative integer.")
     if balance_classes:
@@ -127,6 +132,7 @@ def train_and_evaluate(
         return_estimator=True,
         error_score="raise",
     )
+    observed_cv_seconds = perf_counter() - observed_started
 
     permutation_results = {}
     if n_permutations:
@@ -143,11 +149,14 @@ def train_and_evaluate(
             random_state=random_state,
         )
 
+    final_fit_started = perf_counter()
     search.fit(X, y)
+    final_fit_seconds = perf_counter() - final_fit_started
     return {
         "final_model": search.best_estimator_,
         "cv_results": cv_results,
         "best_params": search.best_params_,
+        "runtime_without_permutations_s": observed_cv_seconds + final_fit_seconds,
         "permutation_results": permutation_results,
     }
 
