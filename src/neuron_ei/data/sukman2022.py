@@ -29,66 +29,7 @@ N_SAMPLES = 32
 LABELS_MAP = {-3: "Conflicting", -1: "Untagged", 0: "PV", 1: "PYR"}
 REGIONS = {0: "Neocortex", 1: "CA1"}
 
-LABLES = ['PYR', 'PV']
-
-
-def read_sukman2022_overview(raw_data_dir: Path = RAW_DATA_DIR) -> pd.DataFrame:
-    """Read all tagging records and report locally available data stages.
-
-    'Tagging' includes PYR, PV and untagged. 
-
-    Args:
-        raw_data_dir: Release directory containing tags.mat and data folders.
-
-    Returns:
-        DataFrame in tags.mat record order, with columns:
-
-        - session (str): Recording session name.
-        - shank (int): Probe shank number.
-        - cluster_id (int): Sorted unit identifier within the session/shank.
-        - shankclu_extra (numeric): Undocumented third source shankclu column.
-        - region_code (int): Source region code, 0 for neocortex and 1 for CA1.
-        - act (int): Source optical-activation flag.
-        - exc (int): Source excitatory-connectivity flag.
-        - inh (int): Source inhibitory-connectivity flag.
-        - unit_id (str): Combined session_shank_cluster identifier.
-        - label_code (int): 1 for PYR, 0 for PV, -1 for untagged and -3 for
-          conflicting tags, following read_data.determine_cluster_label.
-        - labels (str): Decoded source label. Exc alone gives PYR; act or inh
-          without exc gives PV; overlapping excitatory tags are conflicting.
-        - regions (str): Decoded brain-region name.
-        - has_mean_waveform (bool): A saved unit mean is available.
-        - has_raw_spikes (bool): The recording shank has spk/clu/res files.
-    """
-    root = Path(raw_data_dir)
-    tags = loadmat(root / "tags.mat", simplify_cells=True)
-    shankclu = np.atleast_2d(tags["shankclu"])
-    frame = pd.DataFrame({
-        "session": np.atleast_1d(tags["filename"]),
-        "shank": shankclu[:, 0].astype(int),
-        "cluster_id": shankclu[:, 1].astype(int),
-        "shankclu_extra": shankclu[:, 2],
-        "region_code": np.atleast_1d(tags["region"]),
-        **{key: np.atleast_1d(tags[key]) for key in ("act", "exc", "inh")},
-    })
-    frame["unit_id"] = (frame["session"] + "_" + frame["shank"].astype(str)
-                        + "_" + frame["cluster_id"].astype(str))
-    inhibitory = frame["act"].eq(1) | frame["inh"].eq(1)
-    frame["label_code"] = np.where(
-        frame["exc"].eq(1), np.where(inhibitory, -3, 1),
-        np.where(inhibitory, 0, -1),
-    )
-    frame["labels"] = frame["label_code"].map(LABELS_MAP)
-    frame["regions"] = frame["region_code"].map(REGIONS)
-    post = root / "postprocess_data"
-    frame["has_mean_waveform"] = frame["unit_id"].isin(
-        p.stem for p in (post / "clusters_data_wf_trans/mean_spikes").glob("*.npy"))
-    frame["has_raw_spikes"] = [
-        all((root / "raw_data" / session / f"{session}.{suffix}.{shank}").is_file()
-            for suffix in ("spk", "clu", "res"))
-        for session, shank in zip(frame["session"], frame["shank"])
-    ]
-    return frame
+LABELS = ['PYR', 'PV']
 
 
 def load_raw_sukman2022(
@@ -189,6 +130,78 @@ def load_raw_sukman2022(
         "has_spike_times": has_spike_times,
         "light_removed": remove_light,
     }
+
+
+SETTINGS = {
+    "loader": load_raw_sukman2022,
+    "data_source": RAW_DATA_DIR,
+    "waveform_key": "originalWF",
+    "positive_label": LABELS[0],
+    "preparation": {
+        "func": "median",
+        "upsampling_factor": 5,
+        "baseline_windows_ms":  ((None, 0.10), (1.50, None)),
+    }
+}
+
+def read_sukman2022_overview(raw_data_dir: Path = RAW_DATA_DIR) -> pd.DataFrame:
+    """Read all tagging records and report locally available data stages.
+
+    'Tagging' includes PYR, PV and untagged. 
+
+    Args:
+        raw_data_dir: Release directory containing tags.mat and data folders.
+
+    Returns:
+        DataFrame in tags.mat record order, with columns:
+
+        - session (str): Recording session name.
+        - shank (int): Probe shank number.
+        - cluster_id (int): Sorted unit identifier within the session/shank.
+        - shankclu_extra (numeric): Undocumented third source shankclu column.
+        - region_code (int): Source region code, 0 for neocortex and 1 for CA1.
+        - act (int): Source optical-activation flag.
+        - exc (int): Source excitatory-connectivity flag.
+        - inh (int): Source inhibitory-connectivity flag.
+        - unit_id (str): Combined session_shank_cluster identifier.
+        - label_code (int): 1 for PYR, 0 for PV, -1 for untagged and -3 for
+          conflicting tags, following read_data.determine_cluster_label.
+        - labels (str): Decoded source label. Exc alone gives PYR; act or inh
+          without exc gives PV; overlapping excitatory tags are conflicting.
+        - regions (str): Decoded brain-region name.
+        - has_mean_waveform (bool): A saved unit mean is available.
+        - has_raw_spikes (bool): The recording shank has spk/clu/res files.
+    """
+    root = Path(raw_data_dir)
+    tags = loadmat(root / "tags.mat", simplify_cells=True)
+    shankclu = np.atleast_2d(tags["shankclu"])
+    frame = pd.DataFrame({
+        "session": np.atleast_1d(tags["filename"]),
+        "shank": shankclu[:, 0].astype(int),
+        "cluster_id": shankclu[:, 1].astype(int),
+        "shankclu_extra": shankclu[:, 2],
+        "region_code": np.atleast_1d(tags["region"]),
+        **{key: np.atleast_1d(tags[key]) for key in ("act", "exc", "inh")},
+    })
+    frame["unit_id"] = (frame["session"] + "_" + frame["shank"].astype(str)
+                        + "_" + frame["cluster_id"].astype(str))
+    inhibitory = frame["act"].eq(1) | frame["inh"].eq(1)
+    frame["label_code"] = np.where(
+        frame["exc"].eq(1), np.where(inhibitory, -3, 1),
+        np.where(inhibitory, 0, -1),
+    )
+    frame["labels"] = frame["label_code"].map(LABELS_MAP)
+    frame["regions"] = frame["region_code"].map(REGIONS)
+    post = root / "postprocess_data"
+    frame["has_mean_waveform"] = frame["unit_id"].isin(
+        p.stem for p in (post / "clusters_data_wf_trans/mean_spikes").glob("*.npy"))
+    frame["has_raw_spikes"] = [
+        all((root / "raw_data" / session / f"{session}.{suffix}.{shank}").is_file()
+            for suffix in ("spk", "clu", "res"))
+        for session, shank in zip(frame["session"], frame["shank"])
+    ]
+    return frame
+
 
 
 def _read_spike_times(prefix: Path, shank: int | str) -> tuple[np.ndarray, np.ndarray]:

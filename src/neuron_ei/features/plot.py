@@ -100,6 +100,7 @@ def plot_matrix(corr_matrix, vmin=-1, vmax=1):
 def plot_association_heatmap(
     result: FeatureAssociations,
     *,
+    dataset_name: str,
     metric: Literal["spearman", "mi"],
     adjusted: bool = False,
 ) -> tuple[Figure, Axes]:
@@ -153,14 +154,14 @@ def plot_association_heatmap(
         matrix, mask=mask, annot=annotations, fmt="", square=True,
         cbar_kws=colorbar_options, ax=ax, **color_options,
     )
-    ax.set_title(title)
+    ax.set_title(f"{title} ({dataset_name})")
     if p_values is not None:
         label = "Holm-adjusted permutation p-values" if adjusted else "Permutation p-values"
         ax.set_xlabel(f"{label}\n* p < 0.05, ** p < 0.01, *** p < 0.001")
     return fig, ax
 
 
-def plot_mi_vs_spearman(result: FeatureAssociations) -> tuple[Figure, Axes]:
+def plot_mi_vs_spearman(result: FeatureAssociations, dataset_name = None) -> tuple[Figure, Axes]:
     """Plot MI against absolute Spearman correlation for each unique pair.
 
     Args:
@@ -185,6 +186,8 @@ def plot_mi_vs_spearman(result: FeatureAssociations) -> tuple[Figure, Axes]:
     ax.set(xlabel="Spearman |ρ|", ylabel="MI (bits)")
     ax.set_ylim(bottom=-0.01)
     ax.set_xlim(left=0,right=1)
+    if dataset_name:
+        ax.set_title(dataset_name)
     # Mathematically identical correlations can differ by a few floating-point bits.
     rank_tolerance = 4 * np.finfo(float).eps
     if rho.size >= 3 and np.ptp(rho) > rank_tolerance and np.ptp(mi) > 0:

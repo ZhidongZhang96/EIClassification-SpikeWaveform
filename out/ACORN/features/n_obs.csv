@@ -1,7 +1,7 @@
 feature,duration_ms,width_ms,rep_time_ms,peak_trough_ratio,amplitude,end_slope
-duration_ms,87,87,69,87,87,87
-width_ms,87,87,69,87,87,87
-rep_time_ms,69,69,69,69,69,69
-peak_trough_ratio,87,87,69,87,87,87
-amplitude,87,87,69,87,87,87
-end_slope,87,87,69,87,87,87
+duration_ms,87,87,87,87,87,87
+width_ms,87,87,87,87,87,87
+rep_time_ms,87,87,87,87,87,87
+peak_trough_ratio,87,87,87,87,87,87
+amplitude,87,87,87,87,87,87
+end_slope,87,87,87,87,87,87

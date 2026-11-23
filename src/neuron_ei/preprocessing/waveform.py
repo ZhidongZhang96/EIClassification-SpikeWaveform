@@ -14,7 +14,7 @@ def prepare_WF(
     func: str = 'median',
     upsampling_factor: int | None = None,
     *,
-    baseline_windows_ms: tuple[tuple[float, float], ...] | None = None,
+    baseline_windows_ms: tuple[tuple[float | None, float | None], ...] | None = None,
 ) -> np.ndarray | tuple[np.ndarray, int]:
     """Center and normalize waveforms, then optionally interpolate them.
 
@@ -27,9 +27,10 @@ def prepare_WF(
         fs_hz: Native sampling frequency in Hz, finite and strictly positive.
         func: Baseline statistic, either 'mean' or 'median'.
         upsampling_factor: Optional interpolation factor.
-        baseline_windows_ms: Optional trough-relative baseline windows,
-            following the interval and coverage rules of ``center_spikes``.
-            None (default) uses the complete waveform for each baseline.
+        baseline_windows_ms: Optional baseline windows in milliseconds from
+            the first recorded sample, following the rules of ``center_spikes``.
+            A None endpoint uses the corresponding waveform boundary. Passing
+            None for the entire parameter uses the complete waveform.
 
     Returns:
         np.ndarray | tuple[np.ndarray, int]: Normalized waveforms when no
@@ -54,15 +55,14 @@ def center_spikes(
     waveforms: np.ndarray,
     fs_hz: float,
     *,
-    baseline_windows_ms: tuple[tuple[float, float], ...] | None = None,
+    baseline_windows_ms: tuple[tuple[float | None, float | None], ...] | None = None,
     func: str = 'median',
 ) -> np.ndarray:
     """Subtract a baseline measured over each waveform or selected windows.
 
-    With explicit windows, the trough is the minimum sample of each input
-    waveform. Samples in the union of the windows are pooled before computing
-    one baseline per neuron; overlapping windows do not give samples extra
-    weight. Without windows, all samples in each waveform are used.
+    All waveforms use the same sample times, with the first sample at 0 ms.
+    Samples in the union of the windows are pooled to compute one baseline
+    per neuron. Overlapping windows count each shared sample once.
 
     Args:
         waveforms: Nonempty, finite 2D array, shape (n_neurons, n_timepoints),
@@ -70,11 +70,13 @@ def center_spikes(
             The input is not modified.
         fs_hz: Sampling frequency in Hz, finite and strictly positive.
         baseline_windows_ms: None (default) uses the complete waveform.
-            Otherwise, one or more (start_ms, end_ms) pairs relative to each
-            row's trough, with start_ms < end_ms. Intervals include the
-            left endpoint and exclude the right. Each interval must contain
-            samples and fit within every row's sampled span, interpreted as
-            [first_sample_time, one_sample_after_last_sample_time).
+            Otherwise, one or more (start_ms, end_ms) pairs measured from the
+            first sample. The start is inclusive and the end is exclusive.
+            Numeric endpoints must be finite, with start_ms < end_ms when
+            both are given. None as a start uses the first sample, and None
+            as an end extends through the last sample. Each interval must
+            contain samples and fit within every row's sampled span, defined
+            as [0, n_timepoints * 1000 / fs_hz) ms.
             Endpoints within four floating-point spacings of a native sample
             boundary are treated as that boundary to absorb arithmetic roundoff.
         func: Baseline statistic, either 'mean' or 'median'.
@@ -85,8 +87,7 @@ def center_spikes(
 
     Raises:
         ValueError: Waveforms, frequency, statistic, or windows are invalid;
-            a window exceeds a row's coverage or contains no samples. Window
-            errors identify the affected row indices.
+            a window exceeds the sampled span or contains no samples.
     """
     # Validate inputs and baseline intervals.
     waveforms = np.asarray(waveforms, dtype=float)
@@ -103,18 +104,27 @@ def center_spikes(
         baseline = baseline_func(waveforms, axis=-1, keepdims=True)
         return waveforms - baseline
 
-    windows = np.asarray(baseline_windows_ms, dtype=float)
-    if windows.ndim != 2 or windows.shape[0] == 0 or windows.shape[1] != 2:
+    bounds = np.asarray(baseline_windows_ms, dtype=object)
+    if bounds.ndim != 2 or bounds.shape[0] == 0 or bounds.shape[1] != 2:
         raise ValueError("baseline_windows_ms must contain one or more (start, end) pairs.")
-    if not np.isfinite(windows).all() or np.any(windows[:, 0] >= windows[:, 1]):
-        raise ValueError("baseline_windows_ms must have finite start < end values.")
+    open_bounds = np.array([
+        (start_ms is None, end_ms is None) for start_ms, end_ms in bounds
+    ])
+    windows = bounds.astype(float)
+    bounded_windows = windows[~open_bounds.any(axis=1)]
+    if (
+        not np.isfinite(windows[~open_bounds]).all()
+        or np.any(bounded_windows[:, 0] >= bounded_windows[:, 1])
+    ):
+        raise ValueError(
+            "baseline_windows_ms endpoints must be finite or None, with "
+            "start < end when both endpoints are numeric."
+        )
 
-    # Express samples and windows as offsets from each waveform's trough.
-    trough_indices = waveforms.argmin(axis=1)
     n_timepoints = waveforms.shape[1]
-    relative_samples = np.arange(n_timepoints) - trough_indices[:, None]
-    stop_samples = n_timepoints - trough_indices
     window_samples = windows * fs_hz / 1000
+    window_samples[open_bounds[:, 0], 0] = 0
+    window_samples[open_bounds[:, 1], 1] = n_timepoints
 
     # Snap tiny rounding errors at native sample boundaries.
     nearest_samples = np.rint(window_samples)
@@ -125,29 +135,24 @@ def center_spikes(
         window_samples,
     )
     # Check coverage and merge windows without counting samples twice.
-    baseline_mask = np.zeros(waveforms.shape, dtype=bool)
-    for (start_ms, end_ms), (start, end) in zip(windows, window_samples):
-        outside = (start < relative_samples[:, 0]) | (end > stop_samples)
-        if outside.any():
+    sample_indices = np.arange(n_timepoints)
+    baseline_mask = np.zeros(n_timepoints, dtype=bool)
+    for (start_ms, end_ms), (start, end) in zip(bounds, window_samples):
+        if not (0 <= start <= n_timepoints and 0 <= end <= n_timepoints):
             raise ValueError(
-                f"Baseline window ({start_ms}, {end_ms}) ms exceeds waveform "
-                f"coverage at rows {np.flatnonzero(outside).tolist()}."
+                f"Baseline window ({start_ms}, {end_ms}) ms exceeds waveform coverage "
+                f"[0, {n_timepoints * 1000 / fs_hz:g}) ms."
             )
-        selected = (relative_samples >= start) & (relative_samples < end)
-        empty = ~selected.any(axis=1)
-        if empty.any():
+        selected = (sample_indices >= start) & (sample_indices < end)
+        if not selected.any():
             raise ValueError(
-                f"Baseline window ({start_ms}, {end_ms}) ms contains no samples "
-                f"at rows {np.flatnonzero(empty).tolist()}."
+                f"Baseline window ({start_ms}, {end_ms}) ms contains no samples."
             )
         baseline_mask |= selected
 
     # Estimate and subtract one baseline per waveform.
-    baseline = np.array([
-        baseline_func(waveform[selected])
-        for waveform, selected in zip(waveforms, baseline_mask)
-    ])
-    return waveforms - baseline[:, None]
+    baseline = baseline_func(waveforms[:, baseline_mask], axis=-1, keepdims=True)
+    return waveforms - baseline
 
 
 def normalized_spikes(waveforms: np.ndarray) -> np.ndarray:

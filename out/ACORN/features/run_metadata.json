@@ -16,8 +16,12 @@
     "upsampling_factor": 10,
     "baseline_windows_ms": [
       [
-        -0.3,
-        -0.2
+        null,
+        0.01
+      ],
+      [
+        1.7,
+        null
       ]
     ]
   },
@@ -30,10 +34,10 @@
   },
   "mi_vs_absolute_spearman_fit": {
     "n_pairs": 15,
-    "slope_bits_per_unit_rho": 1.3782419184438846,
-    "intercept_bits": -0.2918253728002811,
-    "r_squared": 0.7904923472666926,
-    "p_value": 0.001388888888888889,
+    "slope_bits_per_unit_rho": 0.8732749210148613,
+    "intercept_bits": -0.19073325537946637,
+    "r_squared": 0.6567067472536835,
+    "p_value": 0.004166666666666667,
     "p_method": "Feature-label permutation of the MI matrix"
   }
 }

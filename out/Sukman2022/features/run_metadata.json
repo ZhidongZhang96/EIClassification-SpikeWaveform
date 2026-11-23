@@ -14,7 +14,16 @@
     "prepared_fs_hz": 100000,
     "func": "median",
     "upsampling_factor": 5,
-    "baseline_windows_ms": null
+    "baseline_windows_ms": [
+      [
+        null,
+        0.1
+      ],
+      [
+        1.5,
+        null
+      ]
+    ]
   },
   "pairwise_inference": {
     "n_permutations": 1999,
@@ -25,10 +34,10 @@
   },
   "mi_vs_absolute_spearman_fit": {
     "n_pairs": 15,
-    "slope_bits_per_unit_rho": 3.7914854965119766,
-    "intercept_bits": -0.8153349932436073,
-    "r_squared": 0.5065631432451234,
-    "p_value": 0.002777777777777778,
+    "slope_bits_per_unit_rho": 3.3933815097574307,
+    "intercept_bits": -0.43757741117842686,
+    "r_squared": 0.42817019444579907,
+    "p_value": 0.03888888888888889,
     "p_method": "Feature-label permutation of the MI matrix"
   }
 }

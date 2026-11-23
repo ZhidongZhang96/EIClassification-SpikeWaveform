@@ -9,7 +9,7 @@ PROCEED_DATA_ROOT = PROJECT_ROOT / 'data' / 'proceed'
 FS_HZ = 300_000     # shared target sampling rate used in the end ?
 
 
-from neuron_ei.data.load_data import load_dataset
+from neuron_ei.data.load_data import load_dataset, SETTINGS
 
 # ___all___ = ['load_dataset']
 

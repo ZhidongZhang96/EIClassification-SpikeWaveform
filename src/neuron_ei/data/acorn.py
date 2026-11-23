@@ -1,5 +1,6 @@
 """ To load the dataset ACORN """
 
+from __future__ import annotations
 import numpy as np
 import pandas as pd
 from scipy.io import loadmat
@@ -13,6 +14,7 @@ RAW_DATA_PATH = RAW_DATA_ROOT / 'Monkey' / 'ACORN' / 'acorn-dataset.mat'
 # neuron types: Pyramidal tract neuron (PTN) vs. Interneuron (INT)
 
 LABELS = ['PTN', 'INI']
+
 
 def load_raw_acorn(raw_data_path = RAW_DATA_PATH) -> dict:
     assert raw_data_path.exists(), f"Raw data was not found: {raw_data_path}."
@@ -36,6 +38,19 @@ def load_raw_acorn(raw_data_path = RAW_DATA_PATH) -> dict:
         'spikewidths': content['spikewidths'].astype(float) / 1000,  # in ms
     }
     return dataset
+
+
+SETTINGS = {
+    "loader": load_raw_acorn,
+    "data_source": RAW_DATA_PATH,
+    "waveform_key": "normalizedWF",
+    "positive_label": LABELS[0],
+    "preparation": {
+        "func": "median",
+        "upsampling_factor": 10,
+        "baseline_windows_ms": ((None, 0.01), (1.70, None)),
+    }
+}
 
 
 def _save_csv(data: np.ndarray | pd.DataFrame, saved_path: Path):
