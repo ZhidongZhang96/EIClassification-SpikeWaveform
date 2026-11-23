@@ -137,6 +137,7 @@ SETTINGS = {
     "data_source": RAW_DATA_DIR,
     "waveform_key": "originalWF",
     "positive_label": LABELS[0],
+    "labels": LABELS,
     "preparation": {
         "func": "median",
         "upsampling_factor": 5,

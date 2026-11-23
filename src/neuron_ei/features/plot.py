@@ -75,7 +75,7 @@ def plot_wf_feat_distri(features_df, labels,
         for ax in axes.flat[len(features_df.columns):]:
             ax.set_visible(False)
         fig.suptitle("Waveform features (mean ± SD)")
-        plt.show()
+        return fig, axes
 
 
 def plot_matrix(corr_matrix, vmin=-1, vmax=1):
@@ -166,14 +166,16 @@ def plot_mi_vs_spearman(result: FeatureAssociations, dataset_name = None) -> tup
 
     Args:
         result: Pairwise association estimates in the same feature order.
+        dataset_name: Optional title for the scatterplot.
 
     Returns:
         The Matplotlib figure and scatterplot axes. When at least three
-        pairs are available and both axes vary, the plot shows a descriptive
-        least-squares line with an intercept and its R². For complete
-        matrices it also shows a feature-label permutation p-value for R².
+        pairs are available and both axes vary, the plot shows Spearman's
+        rho across feature pairs and a descriptive least-squares line with its R².
+        For complete matrices it also shows the two-sided feature-label
+        permutation p-value.
     """
-    from neuron_ei.features.analysis import mi_rho_permutation_p
+    from neuron_ei.features.analysis import mi_rho_alignment
 
     upper = np.triu_indices_from(result.spearman.to_numpy(), k=1)
     rho = np.abs(result.spearman.to_numpy()[upper])
@@ -188,15 +190,14 @@ def plot_mi_vs_spearman(result: FeatureAssociations, dataset_name = None) -> tup
     ax.set_xlim(left=0,right=1)
     if dataset_name:
         ax.set_title(dataset_name)
-    # Mathematically identical correlations can differ by a few floating-point bits.
-    rank_tolerance = 4 * np.finfo(float).eps
-    if rho.size >= 3 and np.ptp(rho) > rank_tolerance and np.ptp(mi) > 0:
+    coefficient, p_value = mi_rho_alignment(result)
+    if np.isfinite(coefficient):
         fit = linregress(rho, mi)
         x_line = np.array([rho.min(), rho.max()])
-        label = f"slope = {fit.slope:.3f}\nR² = {fit.rvalue**2:.3f}"
-        p_value = mi_rho_permutation_p(result)
+        label = f"Spearman ρ = {coefficient:.3f}"
         if np.isfinite(p_value):
             label += f"\n$p$ = {p_value:.3g}"
+        label += f"\n$R^2$ = {fit.rvalue**2:.3f}"
         ax.plot(x_line, fit.intercept + fit.slope * x_line, color="#0072B2", lw=1)
 
         ax.text(
@@ -206,5 +207,4 @@ def plot_mi_vs_spearman(result: FeatureAssociations, dataset_name = None) -> tup
             ha="left",
             va="top"
         )
-        ax.legend(frameon=False)
     return fig, ax

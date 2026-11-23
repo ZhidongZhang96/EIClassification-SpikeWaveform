@@ -10,7 +10,7 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from scipy.stats import mannwhitneyu, rankdata, ttest_ind
+from scipy.stats import PermutationMethod, mannwhitneyu, rankdata, ttest_ind
 from sklearn.feature_selection import mutual_info_regression
 
 
@@ -46,7 +46,7 @@ def analyze_feature_discrimination(
 
         - `u_statistic` (float): Mann–Whitney U statistic for the positive group.
         - `auc` (float): Directional ROC AUC using increasing feature values as scores.
-        - `u_p_value` (float): Two-sided Mann–Whitney p-value.
+        - `u_p_value` (float): Two-sided Mann–Whitney permutation p-value.
         - `t_statistic` (float): Signed Welch t statistic, positive group first.
         - `t_p_value` (float): Two-sided Welch p-value.
         - `mean_difference` (float): Positive-group mean minus negative-group mean
@@ -74,9 +74,14 @@ def u_test_auc(
     features_df: pd.DataFrame,
     labels: np.ndarray,
     *,
+    n_permutations: int = 1000,
     positive_label: str | int | float | np.generic | None = None,
 ) -> pd.DataFrame:
     """Compare two groups using two-sided Mann-Whitney U and its ROC AUC equivalent.
+
+    The permutation test shuffles class labels among finite observations
+    while preserving group sizes. It enumerates assignments when there are
+    at most 9,999 and otherwise draws 9,999 resamples with seed 0.
 
     Args:
         features_df: Numeric feature values of shape (n_samples, n_features).
@@ -94,7 +99,7 @@ def u_test_auc(
           probability that a positive-group value ranks above a negative-group
           value, giving half credit for ties. Values below 0.5 indicate higher
           ranks in the negative group.
-        - `p_value`: Two-sided Mann-Whitney U p-value.
+        - `p_value`: Two-sided Mann-Whitney U permutation p-value.
         - `n_positive`: Number of finite observations in the positive group.
         - `n_negative`: Number of finite observations in the negative group.
 
@@ -103,12 +108,15 @@ def u_test_auc(
             contain missing values, do not define two groups, or do not include
             the specified positive label.
     """
+    method = PermutationMethod(n_resamples=n_permutations, batch=256, rng=0)
     rows = []
     for positive, negative in _labeled_feature_samples(features_df, labels, positive_label):
         n_pairs = positive.size * negative.size
         statistic = auc = p_value = np.nan
         if n_pairs:
-            statistic, p_value = mannwhitneyu(positive, negative, alternative="two-sided")
+            statistic, p_value = mannwhitneyu(
+                positive, negative, alternative="two-sided", method=method
+            )
             auc = statistic / n_pairs
         rows.append((statistic, auc, p_value, positive.size, negative.size))
 
@@ -123,6 +131,7 @@ def t_test(
     features_df: pd.DataFrame,
     labels: np.ndarray,
     *,
+    n_permutations:int = 1000,
     positive_label: str | int | float | np.generic | None = None,
 ) -> pd.DataFrame:
     """Compare feature means using the two-sided Welch t-test.
@@ -150,6 +159,7 @@ def t_test(
             contain missing values, do not define two groups, or do not include
             the specified positive label.
     """
+    method = PermutationMethod(n_resamples=n_permutations, batch=256, rng=0)
     rows = []
     for positive, negative in _labeled_feature_samples(features_df, labels, positive_label):
         mean_difference = np.nan
@@ -158,7 +168,7 @@ def t_test(
 
         statistic = p_value = np.nan
         if positive.size >= 2 and negative.size >= 2:
-            result = ttest_ind(positive, negative, equal_var=False, alternative="two-sided")
+            result = ttest_ind(positive, negative, equal_var=False, alternative="two-sided", method=method)
             statistic, p_value = result.statistic, result.pvalue
         rows.append((statistic, p_value, mean_difference, positive.size, negative.size))
 
@@ -217,7 +227,7 @@ def _labeled_feature_samples(
 def analyze_feature_associations(
     features_df: pd.DataFrame,
     *,
-    n_permutations: int = 1999,
+    n_permutations: int = 10_000,
     random_state: int | None = 0,
     p_adjust: Literal["holm"] | None = None,
 ) -> FeatureAssociations:
@@ -410,17 +420,18 @@ def _estimate_mutual_information(x: np.ndarray, y: np.ndarray) -> float:
     return estimate_nats / np.log(2)
 
 
-def mi_rho_permutation_p(
+def mi_rho_alignment(
     result: FeatureAssociations,
     *,
-    n_permutations: int = 9999,
+    n_permutations: int = 10_000,
     random_state: int | None = 0,
-) -> float:
-    """Test the alignment of MI and absolute Spearman correlation matrices.
+) -> tuple[float, float]:
+    """Measure and test rank alignment between MI and absolute Spearman rho.
 
-    Relabel both axes of the MI matrix together while holding the Spearman
-    matrix fixed. This preserves pairs that share a feature. The null is
-    that the relative feature labeling of the two matrices is exchangeable.
+    Compute Spearman's rho across the unique, finite feature pairs. For the
+    two-sided test, relabel both axes of the MI matrix together while holding
+    the Spearman matrix fixed. This preserves pairs that share a feature.
+    The null is that the relative feature labeling is exchangeable.
 
     Args:
         result: Matched correlation and MI matrices for the same features.
@@ -430,8 +441,10 @@ def mi_rho_permutation_p(
             the budget. None uses fresh entropy.
 
     Returns:
-        Upper-tail p-value for the observed OLS R² with an intercept. NaN
-        indicates that either triangle is incomplete or the fit is undefined.
+        A tuple of the signed Spearman coefficient and its two-sided
+        permutation p-value. The coefficient is NaN when fewer than three
+        finite pairs are available or either set of values is constant. The
+        p-value is also NaN when either triangle is incomplete.
 
     Raises:
         ValueError: The permutation budget is outside the positive integers.
@@ -443,17 +456,29 @@ def mi_rho_permutation_p(
     rows, cols = np.triu_indices_from(mi, k=1)
     rho = np.abs(result.spearman.to_numpy()[rows, cols])
     pair_mi = mi[rows, cols]
-    if rho.size < 3 or not np.all(np.isfinite(rho) & np.isfinite(pair_mi)):
-        return np.nan
+    finite = np.isfinite(rho) & np.isfinite(pair_mi)
+    rho, pair_mi = rho[finite], pair_mi[finite]
+    if rho.size < 3:
+        return np.nan, np.nan
+    # Identical coefficients may differ slightly across feature pairs.
     if np.ptp(rho) <= 4 * np.finfo(float).eps or np.ptp(pair_mi) == 0:
-        return np.nan
+        return np.nan, np.nan
 
-    centered_rho = rho - rho.mean()
-    centered_mi = mi - pair_mi.mean()
-    # Label permutations keep both marginal variances fixed, so the absolute
-    # cross-product gives the same ordering as the fitted line's R².
-    observed = abs(centered_rho @ centered_mi[rows, cols])
-    cutoff = observed * (1 - 100 * np.finfo(float).eps)
+    rho_ranks = rankdata(rho)
+    mi_ranks = rankdata(pair_mi)
+    rho_ranks -= rho_ranks.mean()
+    mi_ranks -= mi_ranks.mean()
+    observed = rho_ranks @ mi_ranks
+    scale = np.linalg.norm(rho_ranks) * np.linalg.norm(mi_ranks)
+    coefficient = float(np.clip(observed / scale, -1, 1))
+    if not finite.all():
+        return coefficient, np.nan
+
+    # Relabeling preserves both sets of ranks and their norms. Compare the
+    # absolute rank dot products to count both tails without reranking.
+    mi_rank_matrix = np.zeros_like(mi, dtype=float)
+    mi_rank_matrix[rows, cols] = mi_rank_matrix[cols, rows] = mi_ranks
+    cutoff = abs(observed)
     n_features = mi.shape[0]
     n_orders = factorial(n_features)
     exact = n_orders <= n_permutations
@@ -466,11 +491,12 @@ def mi_rho_permutation_p(
     hits = 0
     for order in orders:
         indices = np.asarray(order)
-        shuffled = centered_mi[indices[rows], indices[cols]]
-        hits += abs(centered_rho @ shuffled) >= cutoff
+        shuffled = mi_rank_matrix[indices[rows], indices[cols]]
+        hits += abs(rho_ranks @ shuffled) >= cutoff
     if exact:
-        return hits / n_orders
-    return (1 + hits) / (1 + n_permutations)
+        return coefficient, float(hits / n_orders)
+    return coefficient, float((1 + hits) / (1 + n_permutations))
+
 
 
 def _holm_adjusted(p_values: np.ndarray | None) -> np.ndarray | None:

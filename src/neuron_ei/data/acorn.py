@@ -13,7 +13,7 @@ RAW_DATA_PATH = RAW_DATA_ROOT / 'Monkey' / 'ACORN' / 'acorn-dataset.mat'
 # regions: M1 or SMA
 # neuron types: Pyramidal tract neuron (PTN) vs. Interneuron (INT)
 
-LABELS = ['PTN', 'INI']
+LABELS = ['PTN', 'INT']
 
 
 def load_raw_acorn(raw_data_path = RAW_DATA_PATH) -> dict:
@@ -45,6 +45,7 @@ SETTINGS = {
     "data_source": RAW_DATA_PATH,
     "waveform_key": "normalizedWF",
     "positive_label": LABELS[0],
+    "labels": LABELS,
     "preparation": {
         "func": "median",
         "upsampling_factor": 10,

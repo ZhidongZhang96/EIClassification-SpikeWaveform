@@ -14,7 +14,7 @@ class WaveformFeatures:
     Waveform features include: (Sun, et al., 2026)
     1. **Duration** (ms): the time between the negative trough and the subsequent peak 
     2. **Width** (ms): the width of the negative trough (usually calculated at the midpoint between the baseline and the trough's minimum) 
-    3. **Repolarization time** (ms): time from peak to the following inflection point during hyperpolarization
+    3. **Repolarization time** (ms): time from peak to the following 0.75 peak point.
     4. **Peak-to-trough ratio**: the ratio between the amplitudes of the negative trough and the following positive peak, both measured relative to the baseline 
     5. **Amplitude**: the unsigned difference between the minimum and maximum 
     6. **Slope gradient**: the gradient at time x of the waveform before the trough (depolarizing slope), following the trough (recovery slope or repolarizing slope) and following the peak (end slope or hyperpolarizing slope) 
@@ -293,9 +293,15 @@ class WaveformFeatures:
         return self.cal_slope_gradient(target_times_ms)
 
     def _rep_time_ms(self):
-        """Repolarization time is caculated as the time from the post-spike peak to the following inflection time. 
+        """Repolarization time is caculated as the time from the post-spike peak to the following 0.75 peak point.
         
-        NaN for those have NaN inflection times. See :meth:`~neuron_ei.features.WaveformFeatures.inflec_times`.
+        NaN for those have NaN 0.75 peak times. 
         """
-        return (self.inflec_times - self.post_peaks_times) / self.fs_hz * 1000  # in ms
+        times = self.find_value_point(0.75 * self.post_peaks, start=self.post_peaks_times)
+        return (times - self.post_peaks_times) / self.fs_hz * 1000  # in ms
         
+        # """Repolarization time is caculated as the time from the post-spike peak to the following inflection time. 
+        # 
+        # NaN for those have NaN inflection times. See :meth:`~neuron_ei.features.WaveformFeatures.inflec_times`.
+        # """
+        # return (self.inflec_times - self.post_peaks_times) / self.fs_hz * 1000  # in ms

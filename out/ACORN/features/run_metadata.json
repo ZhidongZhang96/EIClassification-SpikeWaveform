@@ -26,18 +26,16 @@
     ]
   },
   "pairwise_inference": {
-    "n_permutations": 1999,
+    "n_permutations": 10000,
     "seed": 0,
     "p_adjust": null,
     "shuffle": "Pooled neuron-level feature pairing",
     "mutual_information_unit": "bits"
   },
-  "mi_vs_absolute_spearman_fit": {
+  "mi_vs_absolute_spearman_alignment": {
     "n_pairs": 15,
-    "slope_bits_per_unit_rho": 0.8732749210148613,
-    "intercept_bits": -0.19073325537946637,
-    "r_squared": 0.6567067472536835,
-    "p_value": 0.004166666666666667,
-    "p_method": "Feature-label permutation of the MI matrix"
+    "spearman_rho": 0.55,
+    "p_value": 0.0375,
+    "p_method": "Two-sided feature-label permutation of the MI matrix"
   }
 }

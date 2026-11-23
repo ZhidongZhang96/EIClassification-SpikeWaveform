@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import linregress, spearmanr
+from scipy.stats import spearmanr
 from sklearn.feature_selection import mutual_info_regression
 
 from neuron_ei.features.analysis import (
@@ -110,6 +110,17 @@ def test_discrimination_preserves_existing_statistics_and_positive_class():
     assert result.at["width", "mean_difference"] < 0
 
 
+def test_discrimination_uses_the_exact_label_permutation_p_value_with_ties():
+    features = pd.DataFrame({"width": [1, 1, 2, 3, 4, 4, np.nan]})
+    labels = np.array(["PV"] * 3 + ["PYR"] * 4)
+    result = analyze_feature_discrimination(features, labels, positive_label="PV")
+
+    assert result.at["width", "u_statistic"] == 0
+    assert result.at["width", "auc"] == 0
+    # Two of the 20 three-versus-three assignments are as extreme as observed.
+    assert result.at["width", "u_p_value"] == pytest.approx(2 / 20)
+
+
 def test_heatmap_stars_and_labels_follow_the_selected_p_value_matrix():
     columns = list("abcd")
     x = np.arange(12)
@@ -149,9 +160,7 @@ def test_scatter_fits_each_finite_pair_once():
     try:
         np.testing.assert_allclose(ax.collections[0].get_offsets(), [[0.1, 1.2], [0.4, 1.8], [0.7, 2.4]])
         np.testing.assert_allclose(ax.lines[0].get_ydata(), [1.2, 2.4])
-        fit_label = ax.get_legend().get_texts()[0].get_text()
-        assert "slope = 2.000" in fit_label
-        assert "R² = 1.000" in fit_label
+        assert "Spearman ρ = 1.000" in ax.texts[0].get_text()
         assert len(constant_ax.lines) == 0
     finally:
         plt.close(fig)
@@ -223,20 +232,28 @@ def test_scatter_p_value_matches_feature_label_permutations():
     upper = np.triu_indices(4, k=1)
     rho[upper] = [0.29, -0.80, 0.45, 0.36, -0.62, 0.93]
     rho[(upper[1], upper[0])] = rho[upper]
-    mi = 0.1 + 1.3 * np.abs(rho)
+    mi = np.eye(4)
+    mi[upper] = [3.5, 0.2, 0.9, 3.5, 1.1, 0.1]
+    mi[(upper[1], upper[0])] = mi[upper]
     np.fill_diagonal(mi, np.nan)
     result = replace(result, spearman=pd.DataFrame(rho), mi=pd.DataFrame(mi))
-    observed = abs(linregress(np.abs(rho[upper]), mi[upper]).rvalue)
+    observed = spearmanr(np.abs(rho[upper]), mi[upper]).statistic
+    linear_r_squared = np.corrcoef(np.abs(rho[upper]), mi[upper])[0, 1] ** 2
     permuted = [
-        abs(linregress(np.abs(rho[upper]), mi[np.ix_(order, order)][upper]).rvalue)
+        abs(spearmanr(np.abs(rho[upper]), mi[np.ix_(order, order)][upper]).statistic)
         for order in permutations(range(4))
     ]
-    expected = sum(value >= observed or np.isclose(value, observed) for value in permuted) / 24
+    expected = sum(
+        value >= abs(observed) or np.isclose(value, abs(observed)) for value in permuted
+    ) / 24
     assert mi_rho_permutation_p(result) == pytest.approx(expected)
 
     fig, ax = plot_mi_vs_spearman(result)
     try:
-        assert f"$p$ = {expected:.3g}" in ax.get_legend().get_texts()[0].get_text()
+        annotation = ax.texts[0].get_text()
+        assert f"Spearman ρ = {observed:.3f}" in annotation
+        assert f"$p$ = {expected:.3g}" in annotation
+        assert f"Linear fit R² = {linear_r_squared:.3f}" in annotation
         assert ax.get_ylabel() == "MI (bits)"
     finally:
         plt.close(fig)
@@ -247,11 +264,13 @@ def test_scatter_p_value_matches_feature_label_permutations():
 
     rng = np.random.default_rng(13)
     sampled = [
-        abs(linregress(
+        abs(spearmanr(
             np.abs(rho[upper]),
             mi[np.ix_(order, order)][upper],
-        ).rvalue)
+        ).statistic)
         for order in (rng.permutation(4) for _ in range(11))
     ]
-    expected_sampled = (1 + sum(v >= observed or np.isclose(v, observed) for v in sampled)) / 12
+    expected_sampled = (1 + sum(
+        value >= abs(observed) or np.isclose(value, abs(observed)) for value in sampled
+    )) / 12
     assert mi_rho_permutation_p(result, n_permutations=11, random_state=13) == pytest.approx(expected_sampled)
