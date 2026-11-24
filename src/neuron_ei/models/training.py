@@ -85,8 +85,11 @@ def train_and_evaluate(
             - `best_params`: Dictionary of parameters selected on
             all original data.
 
-            - `runtime_without_permutations_s`: Wall-clock time (float, seconds)
-              for observed nested CV and final full-data tuning and refitting.
+            - `runtime_fitting_s`: Wall-clock time (float, seconds)
+              for the final full-data tuning and refitting.
+
+            - `runtime_whole_s`:  Wall-clock time (float, seconds)
+              for the permutation and the final fitting.
 
             - `permutation_results`: Empty dictionary when disabled;
             otherwise maps each metric name to a dictionary containing:
@@ -156,7 +159,8 @@ def train_and_evaluate(
         "final_model": search.best_estimator_,
         "cv_results": cv_results,
         "best_params": search.best_params_,
-        "runtime_without_permutations_s": observed_cv_seconds + final_fit_seconds,
+        "runtime_fitting_s": final_fit_seconds,
+        "runtime_whole_s": perf_counter() - observed_started,
         "permutation_results": permutation_results,
     }
 
