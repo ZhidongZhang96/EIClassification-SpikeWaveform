@@ -1,9 +1,19 @@
 # Data loader layer
 
+## Data overview
+
+
+| ID | Species | Cohort | Units | Source | Prepared rate |
+| --- | --- | --- | --- | --- | --- |
+| `R1` | Mouse | Neocortex | 63 (34 PYR, 29 PV) | Sukman2022 | 100 kHz |
+| `R2` | Mouse | Hippocampal CA1 | 449 (377 PYR, 72 PV) | Sukman2022 | 100 kHz |
+| `M1` | Macaque | Motor cortex (M1/SMA) | 87 (65 PTN, 22 INT) | ACORN | 1 MHz |
+
+
+
 | Source | Source-specific documentation | Sampling rate (Hz)|
 | --- | --- | -- |
-| ACRON | [Soltesz, 2026](https://www.eneuro.org/content/13/10/ENEURO.0394-25.2026) | 100_000|
-
+| ACORN | [Soltesz, 2026](https://www.eneuro.org/content/13/10/ENEURO.0394-25.2026) | 100_000 |
 
 
 
@@ -11,14 +21,32 @@
 
 
 ---
-Each subfolder owns one data source from raw input through prepared-data
-loading. Store Python code and source documentation here; store dataset files
-under the repository's root `data/` directory.
+## Build and load prepared waveforms
+
+Source modules define raw readers and preparation recipes in `SETTINGS`.
+The shared builder selects a cohort and saves prepared waveforms with their
+sampling rate, original labels, unit metadata, and preparation settings.
+
+```python
+from neuron_ei.data import build_proceed_dataset, load_proceed_dataset
+
+build_proceed_dataset("R1")  # Once, with the raw release available.
+dataset = load_proceed_dataset("R1")
+```
+
+Each artifact is stored at `data/proceed/<dataset_id>/dataset.npz`. The loader
+can read it without access to the raw release. Use `overwrite=True` to rebuild
+after changing the source or recipe. Both analysis notebooks select a dataset by
+ID. Model results include the artifact hash in their path so a rebuild with
+different contents uses a separate cache.
+
+Keep Python code and source documentation here and dataset files under the
+repository's root `data/` directory.
 
 | Source | Source-specific documentation |
 | --- | --- | 
 | Faraut | [faraut/README.md](faraut/README.md)  |
-| ACRON | [Soltesz, 2026](https://www.eneuro.org/content/13/10/ENEURO.0394-25.2026) | 
+| ACORN | [Soltesz, 2026](https://www.eneuro.org/content/13/10/ENEURO.0394-25.2026) |
 
 
 - **Different labels:** 
