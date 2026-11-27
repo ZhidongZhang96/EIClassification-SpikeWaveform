@@ -1,0 +1,43 @@
+{
+  "dataset": "M1",
+  "source": "ACORN",
+  "data_source": "data/raw/Monkey/ACORN/acorn-dataset.mat",
+  "artifact_id": "f6583eefea1c46fa0fbd7d0f8249e32a42251a83862230252d47e6b7a4539b8d",
+  "n_units": 87,
+  "n_features": 6,
+  "positive_label": "PTN",
+  "label_counts": {
+    "PTN": 65,
+    "INT": 22
+  },
+  "waveform_preparation": {
+    "source_field": "normalizedWF",
+    "native_fs_hz": 100000,
+    "prepared_fs_hz": 1000000,
+    "func": "median",
+    "upsampling_factor": 10,
+    "baseline_windows_ms": [
+      [
+        null,
+        0.01
+      ],
+      [
+        1.7,
+        null
+      ]
+    ]
+  },
+  "pairwise_inference": {
+    "n_permutations": 10000,
+    "seed": 0,
+    "p_adjust": null,
+    "shuffle": "Pooled neuron-level feature pairing",
+    "mutual_information_unit": "bits"
+  },
+  "mi_vs_absolute_spearman_alignment": {
+    "n_pairs": 15,
+    "spearman_rho": 0.55,
+    "p_value": 0.0375,
+    "p_method": "Two-sided feature-label permutation of the MI matrix"
+  }
+}

@@ -98,7 +98,7 @@ def build_proceed_dataset(dataset_id: str, *, overwrite: bool = False) -> Path:
         "preparation": preparation,
         "native_fs_hz": native_fs_hz,
         "fs_hz": fs_hz,
-        "labels": settings["labels"],
+        "labels_unique": settings["labels"],
         "positive_label": settings["positive_label"],
     }
     arrays = {
@@ -106,6 +106,9 @@ def build_proceed_dataset(dataset_id: str, *, overwrite: bool = False) -> Path:
         "regions": regions[selection],
         "labels": labels[selection],
         "unit_id": np.asarray(unit_ids, dtype=str)[selection],
+        "num_neurons": len(labels[selection]),
+        "num_E": np.sum(labels[selection] == settings["labels"][0]),
+        "num_I": np.sum(labels[selection] == settings["labels"][1]),
     }
     if "session" in raw:
         arrays["session"] = np.asarray(raw["session"], dtype=str)[selection]
@@ -132,7 +135,7 @@ def load_proceed_dataset(dataset_id: str) -> dict:
 
         - `waveforms` (float array, n_units x n_samples): Prepared waveforms
           in normalized amplitude units.
-        - `labels` (str array, n_units): Original source labels, should be similar to `['E', 'I']`.
+        - `labels` (str array, n_units): Original source labels.
         - `regions` (str array, n_units): Source region names.
         - `unit_id` (str array, n_units): Source unit IDs or source-prefixed
           zero-based release row IDs.
@@ -141,7 +144,7 @@ def load_proceed_dataset(dataset_id: str) -> dict:
         - `fs_hz` (int or float): Prepared sampling rate in Hz.
         - `native_fs_hz` (int or float): Source sampling rate in Hz.
         - `positive_label` (str): Source label used as the positive class.
-        - `labels` (list of str): Display order from the source settings, e.g., `['PYR', 'PV']`.
+        - `labels_unique` (list of str): Unique labels, e.g., `['PYR', 'PV']`.
         - `dataset_id` (str): Registered cohort ID.
         - `source` (str): Source release name.
         - `data_source` (str): Raw source path relative to the project root.
