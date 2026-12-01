@@ -1,63 +1,57 @@
 # Data loader layer
 
-## Data overview
-
-
-| ID | Species | Cohort | Units | Source | Prepared rate (Hz) | has Spike times?
-| --- | --- | --- | --- | --- | --- | -- |
-| `R1` | Mouse | Neocortex | 63 (34 PYR, 29 PV) | Sukman2022 | 1_000_000 | ❌|
-| `R2` | Mouse | Hippocampal CA1 | 449 (377 PYR, 72 PV) | Sukman2022 | 1_000_000 | 5 of 449 |
-| `M1` | Macaque | Motor cortex (M1/SMA) | 87 (65 PTN, 22 INT) | ACORN | 1_000_000 |❌ |
-| `M2` | Macaque | Visual cortex | 106 (50 E, 56 I) | Su2026 | 1_000_000 |✅ |
-
-
-
-| Source | Source-specific documentation | Sampling rate (Hz)|
-| --- | --- | -- |
-| ACORN | [Soltesz, 2026](https://www.eneuro.org/content/13/10/ENEURO.0394-25.2026) | 100_000 |
-
-
-
-> [HIPPIE](data/proceed/HIPPIE) contain processed data from PhysWAP, and originally CellExplorer cell type datasets.
-
-
----
 ## Build and load prepared waveforms
 
-Source modules define raw readers and preparation recipes in `SETTINGS`.
-The shared builder selects a cohort and saves prepared waveforms with their
-sampling rate, original labels, unit metadata, and preparation settings.
-`has_spike_times` and `spike_times_s` follow the same unit order as the
-waveforms. Available trains preserve the source timestamps in seconds. A
-missing train is `np.nan`, and a supplied train with zero events is an empty
-array. Older artifacts report all trains as unavailable. Rebuild them with
-`overwrite=True` to include timestamps from the raw release.
-
 ```python
-from neuron_ei.data import build_proceed_dataset, load_proceed_dataset
+from neuron_ei.data import build_proceed_dataset, load_dataset, load_proceed_dataset
 
+raw = load_dataset("CellExplorer", "raw")
 build_proceed_dataset("R1")  # Once, with the raw release available.
-dataset = load_proceed_dataset("R1")
+prepared = load_proceed_dataset("R1")
 ```
 
-Each artifact is stored at `data/proceed/<dataset_id>/dataset.npz`. The loader
-can read it without access to the raw release. Use `overwrite=True` to rebuild
-after changing the source or recipe. Both analysis notebooks select a dataset by
-ID. Model results include the artifact hash in their path so a rebuild with
-different contents uses a separate cache.
+The builder returns the path to `data/proceed/<dataset_id>/dataset.npz`. The
+loader reads that artifact independently of the raw release. Use
+`overwrite=True` to rebuild after a source, filter, or recipe change. Model
+results are keyed by artifact hash. See the builder and loader docstrings for
+the output fields, including spike-time availability. [load_data.py](load_data.py)
 
-Keep Python code and source documentation here and dataset files under the
-repository's root `data/` directory.
+## Registered cohorts
 
-| Source | Source-specific documentation |
-| --- | --- | 
-| Faraut | [faraut/README.md](faraut/README.md)  |
-| ACORN | [Soltesz, 2026](https://www.eneuro.org/content/13/10/ENEURO.0394-25.2026) |
+| ID | Source | Species | Region | Units | Spike trains in new builds |
+| --- | --- | --- | --- | --- | --- |
+| `R1` | Sukman2022 | Mouse | Neocortex | 63 (34 PYR, 29 PV) | 0 |
+| `R2` | Sukman2022 | Mouse | Hippocampal CA1 | 449 (377 PYR, 72 PV) | 5 |
+| `M1` | ACORN | Macaque | Motor cortex (M1/SMA) | 87 (65 PTN, 22 INT) | 0 |
+| `M2` | Su2026 | Macaque | Visual cortex (V4) | 106 (50 E, 56 I) | 106 |
 
+`SETTINGS` registers raw sources and their preparation recipes. `DATASETS`
+registers cohorts. A filter such as
+`("region_area", ("Visual cortex", "Motor cortex"))` includes either area in
+source order. Use `region_group` for broad anatomy and `None` for the whole
+source. Current recipes target 1 MHz. Saved files report their own rates.
+[load_data.py](load_data.py)
 
-- **Different labels:** 
-Labels vary across dataset, for example E/I, PTN/INT, each dataset's loader should **retain** the original label respetively, and put the unification later to make clean E/I labels.
-- 
+The analysis uses `label_group` (E/I). The `region_area` and `region_group`
+fields encode intermediate and broad anatomy. The loader retains source
+`labels` and `regions`. Prepared cohorts require an E/I assignment for each
+unit, and older artifacts derive missing groups from their saved annotations.
+
+## Source notes
+
+- **ACORN.** The release supplies three mean waveform representations at
+  100 kHz. [acorn.py](acorn.py), [Soltesz, 2026](https://www.eneuro.org/content/13/10/ENEURO.0394-25.2026)
+- **Su2026.** The loader averages V4 snippets and retains their spike times
+  for the units included in the waveform analysis. [su2026.py](su2026.py)
+- **CellExplorer.** Raw-only, with per-unit waveform grids. The loader
+  retains 406 units (44 E, 362 I), and 362 inhibitory units have spike trains.
+  The source regions of all 44 excitatory units are `Unknown`. The
+  Hippocampus mapping includes the hippocampal formation.
+  [cellexplorer.py](cellexplorer.py), [Allen CCF anatomical substructures](https://alleninstitute.github.io/abc_atlas_access/_static/Allen-CCF-2020/substructure.html)
+
+The local [HIPPIE](../../../data/proceed/HIPPIE) directory contains a derivative
+CellExplorer export. Historical Faraut instructions are in
+[faraut-implementation.md](../../../docs/faraut-implementation.md).
 
 ## Sukman & Stark, 2022
 
@@ -65,15 +59,6 @@ Mouse CA1 and neocortical data in `data/raw/Rodent/Sukman & Stark, 2022/`.
 Sources: [paper](https://doi.org/10.1523/ENEURO.0265-22.2022),
 [dataset](https://doi.org/10.5281/zenodo.7273925),
 [source scripts](https://github.com/EranStarkLab/SpatiotemporalSpiking).
-
-The dataset only provide raw data with detailed spike times for one session. Other sessions only have mean spike waveform.
-
-||PV|PYR|
-|--|--|--|
-|CA1|72|377|
-|Neocortex|29|34|
-
-'Shank' is the physical probe shanke that record the neuron, each has 8 recording channels.
 
 ### Folder contents
 
@@ -139,4 +124,4 @@ means["spike_times_s"][i]             # Session-relative timestamps in seconds.
 
 `originalWF` selects the channel with the largest peak-to-peak range;
 `main_channel` is zero-based. Means follow tagging-record order.
-See [notebook examples](../../notebooks/test_Data.ipynb).
+See [test_Data.ipynb](../../notebooks/test_Data.ipynb) for examples.

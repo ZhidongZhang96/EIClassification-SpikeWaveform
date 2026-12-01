@@ -21,6 +21,7 @@ import pandas as pd
 from scipy.io import loadmat
 
 from . import RAW_DATA_ROOT
+from ._unit_groups import map_unit_groups
 
 RAW_DATA_DIR = RAW_DATA_ROOT / "Rodent" / "Sukman & Stark, 2022"
 FS_HZ = 20_000
@@ -29,7 +30,7 @@ N_SAMPLES = 32
 LABELS_MAP = {-3: "Conflicting", -1: "Untagged", 0: "PV", 1: "PYR"}
 REGIONS = {0: "Neocortex", 1: "CA1"}
 
-LABELS = ['PYR', 'PV']
+LABELS = ["PYR", "PV"]
 
 
 def load_raw_sukman2022(
@@ -39,38 +40,40 @@ def load_raw_sukman2022(
 ) -> dict:
     """Load source means and available recorded spike times in tagging order.
 
-    Only neurons tagged with PYR or PV are used.
+    In the supplied release, the saved means cover the PYR and PV units.
 
     Args:
-        raw_data_dir: Release directory containing tags.mat and postprocess_data.
+        raw_data_dir: Release directory containing `tags.mat` and `postprocess_data`.
         remove_light: Exclude spikes in light intervals with inclusive 10 ms
-            margins. False retains all recorded events. This changes only
-            the returned spike times; the saved means already exclude light.
+            margins. False retains all recorded events. The saved means
+            already exclude light intervals.
 
     Returns:
-        Dictionary aligned by unit, with n_units = 512 in the supplied release:
+        Dictionary in tagging order for units with saved means. Per-unit
+        arrays have shape `(n_units,)` unless specified.
 
-        - unit_id (str array, n_units): Source session_shank_cluster IDs.
-        - session (str array, n_units): Recording session names.
-        - labels (str array, n_units): Original PYR/PV labels.
-        - regions (str array, n_units): Brain-region names.
-        - originalWF (float array, n_units x 32): Main-channel source means
-          in ADC counts, without additional waveform preparation.
-        - main_channel (int array, n_units): Zero-based channels selected by
+        - `unit_id` (str array): Source session_shank_cluster IDs.
+        - `session` (str array): Recording session names.
+        - `labels` (str array): Original cell labels.
+        - `regions` (str array): Source brain-region names.
+        - `label_group` (str array): E, I, or Unknown.
+        - `region_area` (str array): Intermediate anatomical category.
+        - `region_group` (str array): Broad anatomical category.
+        - `originalWF` (float array, `(n_units, 32)`): Main-channel source
+          means in ADC counts.
+        - `main_channel` (int array): Zero-based channels selected by
           largest peak-to-peak range in each saved mean.
-        - multichannelWF (float array, n_units x 8 x 32): All-channel means
-          in ADC counts, preserving stored amplitudes and polarity.
-        - time_ms (float array, 32): Shared snippet-relative sample times in ms.
-        - fs_hz (int): Native sampling rate, 20,000 Hz.
-        - amplitude_unit (str): "ADC counts".
-        - spike_times_s (object array, n_units): Session-relative recorded
-          spike-time vectors in seconds. Missing trains are np.nan; supplied
-          trains with zero selected events are empty vectors. Only five units
-          have timestamps in the supplied release. Read from clu/res without
-          loading individual spike waveforms.
-        - has_spike_times (bool array, n_units): Availability of source
-          cluster-assignment and timestamp files for the unit's shank.
-        - light_removed (bool): Whether light exclusion was requested for times.
+        - `multichannelWF` (float array, `(n_units, 8, 32)`): All-channel means
+          in ADC counts.
+        - `time_ms` (float array, `(32,)`): Shared snippet-relative times in ms.
+        - `fs_hz` (int): Native sampling rate, 20,000 Hz.
+        - `amplitude_unit` (str): `ADC counts`.
+        - `spike_times_s` (object array): Session-relative spike vectors in
+          seconds. Missing trains are `np.nan`. Supplied trains with zero
+          selected events are empty vectors.
+        - `has_spike_times` (bool array): Availability of cluster assignments
+          and timestamps for each unit's shank.
+        - `light_removed` (bool): Whether light exclusion was requested for spike times.
 
     Raises:
         FileNotFoundError: No source means are available.
@@ -78,12 +81,11 @@ def load_raw_sukman2022(
             and timestamps do not align.
     """
     root = Path(raw_data_dir)
-    # The overview still have untagged neurons. Only neurons that have mean waveform are kept, which are tagged with either PYR or PV. 
     overview = read_sukman2022_overview(root)
     overview = overview.loc[overview["has_mean_waveform"]].reset_index(drop=True)
     if overview.empty:
         raise FileNotFoundError(f"No Sukman source mean waveforms in {root}")
-    
+
     directory = root / "postprocess_data" / "clusters_data_wf_trans" / "mean_spikes"
     means = []
     for unit_id in overview["unit_id"]:
@@ -94,7 +96,7 @@ def load_raw_sukman2022(
     multichannelWF = np.stack(means)
     main_channel = np.ptp(multichannelWF, axis=2).argmax(axis=1)
 
-    originalWF = multichannelWF[np.arange(len(multichannelWF)), main_channel] # (n_neurons, n_timepoints)
+    originalWF = multichannelWF[np.arange(len(multichannelWF)), main_channel]
 
     spike_times_s = np.full(len(overview), np.nan, dtype=object)
     has_spike_times = np.zeros(len(overview), dtype=bool)
@@ -111,18 +113,20 @@ def load_raw_sukman2022(
             spike_times_s[row_index] = times_ms[cluster_ids == cluster_id] / 1000
             has_spike_times[row_index] = True
 
-    columns_to_remove = [
-        'shank', 'shankclu_extra', 'cluster_id',    # neuron identity
-        'region_code',
-        'act', 'exc', 'inh', 'label_code',          # labels
-        'has_mean_waveform', 'has_raw_spikes'       
-    ]
+    overview_only_columns = {
+        "shank", "shankclu_extra", "cluster_id", "region_code",
+        "act", "exc", "inh", "label_code", "has_mean_waveform", "has_raw_spikes",
+    }
 
-    return {
-        **{column: overview[column].to_numpy() for column in overview if column not in columns_to_remove},
-        "originalWF": originalWF,       # the mean WF on the chosen channel
-        "main_channel": main_channel,   # the chosen channel, with the largest amplitude
-        "multichannelWF": multichannelWF,   # WF of all 8 channels
+    dataset = {
+        **{
+            column: overview[column].to_numpy()
+            for column in overview
+            if column not in overview_only_columns
+        },
+        "originalWF": originalWF,
+        "main_channel": main_channel,
+        "multichannelWF": multichannelWF,
         "time_ms": np.arange(N_SAMPLES) / FS_HZ * 1000,
         "fs_hz": FS_HZ,
         "amplitude_unit": "ADC counts",
@@ -130,6 +134,8 @@ def load_raw_sukman2022(
         "has_spike_times": has_spike_times,
         "light_removed": remove_light,
     }
+    dataset.update(map_unit_groups("Sukman2022", dataset["labels"], dataset["regions"]))
+    return dataset
 
 
 SETTINGS = {
@@ -141,37 +147,37 @@ SETTINGS = {
     "preparation": {
         "func": "median",
         "target_fs_hz": 1_000_000,
-        "baseline_windows_ms":  ((None, 0.10), (1.50, None)),
-    }
+        "baseline_windows_ms": ((None, 0.10), (1.50, None)),
+    },
 }
+
 
 def read_sukman2022_overview(raw_data_dir: Path = RAW_DATA_DIR) -> pd.DataFrame:
     """Read all tagging records and report locally available data stages.
-
-    'Tagging' includes PYR, PV and untagged. 
 
     Args:
         raw_data_dir: Release directory containing tags.mat and data folders.
 
     Returns:
-        DataFrame in tags.mat record order, with columns:
+        DataFrame in `tags.mat` record order with these columns.
 
-        - session (str): Recording session name.
-        - shank (int): Probe shank number.
-        - cluster_id (int): Sorted unit identifier within the session/shank.
-        - shankclu_extra (numeric): Undocumented third source shankclu column.
-        - region_code (int): Source region code, 0 for neocortex and 1 for CA1.
-        - act (int): Source optical-activation flag.
-        - exc (int): Source excitatory-connectivity flag.
-        - inh (int): Source inhibitory-connectivity flag.
-        - unit_id (str): Combined session_shank_cluster identifier.
-        - label_code (int): 1 for PYR, 0 for PV, -1 for untagged and -3 for
-          conflicting tags, following read_data.determine_cluster_label.
-        - labels (str): Decoded source label. Exc alone gives PYR; act or inh
-          without exc gives PV; overlapping excitatory tags are conflicting.
-        - regions (str): Decoded brain-region name.
-        - has_mean_waveform (bool): A saved unit mean is available.
-        - has_raw_spikes (bool): The recording shank has spk/clu/res files.
+        - `session` (str): Recording session name.
+        - `shank` (int): Probe shank number.
+        - `cluster_id` (int): Sorted unit identifier within the session/shank.
+        - `shankclu_extra` (numeric): Undocumented third source column of `shankclu`.
+        - `region_code` (int): Source region code, 0 for neocortex and 1 for CA1.
+        - `act` (int): Source optical-activation flag.
+        - `exc` (int): Source excitatory-connectivity flag.
+        - `inh` (int): Source inhibitory-connectivity flag.
+        - `unit_id` (str): Combined session_shank_cluster identifier.
+        - `label_code` (int): 1 for PYR, 0 for PV, -1 for untagged and -3 for
+          conflicting tags, following `read_data.determine_cluster_label`.
+        - `labels` (str): Decoded source label. `exc` alone gives PYR.
+          Either `act` or `inh` alone gives PV, as does their combination.
+          Excitatory and inhibitory evidence together give Conflicting.
+        - `regions` (str): Decoded brain-region name.
+        - `has_mean_waveform` (bool): A saved unit mean is available.
+        - `has_raw_spikes` (bool): The recording shank has spk/clu/res files.
     """
     root = Path(raw_data_dir)
     tags = loadmat(root / "tags.mat", simplify_cells=True)
@@ -203,6 +209,59 @@ def read_sukman2022_overview(raw_data_dir: Path = RAW_DATA_DIR) -> pd.DataFrame:
     ]
     return frame
 
+
+def load_sukman2022_spikes(
+    unit_id: str,
+    raw_data_dir: Path = RAW_DATA_DIR,
+    *,
+    remove_light: bool = False,
+) -> dict:
+    """Load one unit's individual sorted snippets from spk/clu/res files.
+
+    Args:
+        unit_id: Source ID, e.g. es25nov11_13_3_3 (session_shank_cluster).
+        raw_data_dir: Release directory containing raw_data.
+        remove_light: Exclude spikes in every .stm light interval expanded
+            by 10 ms on both sides, inclusive, matching light_removal.py.
+
+    Returns:
+        Dictionary with these keys.
+
+        - `unit_id` (str): Source session_shank_cluster identifier.
+        - `waveforms` (int16 array, `(n_spikes, 8, 32)`): Recorded snippets in
+          ADC counts. The loader memory-maps the spk file and copies the
+          selected unit's snippets.
+        - `spike_times_ms` (float array, `(n_spikes,)`): Session-relative times in ms.
+        - `time_ms` (float array, `(32,)`): Shared snippet-relative times in ms.
+        - `fs_hz` (int): Native sampling rate, 20,000 Hz.
+        - `amplitude_unit` (str): `ADC counts`.
+        - `light_removed` (bool): Whether light exclusion was requested.
+
+    Raises:
+        FileNotFoundError: Raw files for the requested session/shank are absent.
+        ValueError: Spike labels, timestamps and binary snippets do not align.
+    """
+    session, shank, cluster_id = unit_id.rsplit("_", 2)
+    prefix = Path(raw_data_dir) / "raw_data" / session / session
+    cluster_ids, times_ms = _read_spike_times(prefix, shank)
+    spk_path = Path(f"{prefix}.spk.{shank}")
+    expected_bytes = len(times_ms) * N_CHANNELS * N_SAMPLES * 2
+    if spk_path.stat().st_size != expected_bytes:
+        raise ValueError(f"Spike files do not align for {session}, shank {shank}")
+    selected = cluster_ids == int(cluster_id)
+    if remove_light:
+        selected &= _outside_light_intervals(times_ms, prefix)
+    snippets = np.memmap(spk_path, mode="r", dtype="<i2",
+                         shape=(len(times_ms), N_SAMPLES, N_CHANNELS))
+    return {
+        "unit_id": unit_id,
+        "waveforms": snippets[selected].transpose(0, 2, 1),
+        "spike_times_ms": times_ms[selected],
+        "time_ms": np.arange(N_SAMPLES) / FS_HZ * 1000,
+        "fs_hz": FS_HZ,
+        "amplitude_unit": "ADC counts",
+        "light_removed": remove_light,
+    }
 
 
 def _read_spike_times(prefix: Path, shank: int | str) -> tuple[np.ndarray, np.ndarray]:
@@ -240,57 +299,3 @@ def _outside_light_intervals(times_ms: np.ndarray, prefix: Path) -> np.ndarray:
     for start_ms, end_ms in pairs:
         keep &= ~((times_ms >= start_ms - 10) & (times_ms <= end_ms + 10))
     return keep
-
-
-def load_sukman2022_spikes(
-    unit_id: str,
-    raw_data_dir: Path = RAW_DATA_DIR,
-    *,
-    remove_light: bool = False,
-) -> dict:
-    """Load one unit's individual sorted snippets from spk/clu/res files.
-
-    Args:
-        unit_id: Source ID, e.g. es25nov11_13_3_3 (session_shank_cluster).
-        raw_data_dir: Release directory containing raw_data.
-        remove_light: Exclude spikes in every .stm light interval expanded
-            by 10 ms on both sides, inclusive, matching light_removal.py.
-
-    Returns:
-        Dictionary with keys:
-
-        - unit_id (str): Source session_shank_cluster identifier.
-        - waveforms (int16 array, n_spikes x 8 x 32): Recorded snippets in
-          source ADC counts, without additional waveform preparation. The
-          spk file is memory-mapped; only the selected unit is copied.
-        - spike_times_ms (float array, n_spikes): Session-relative times in ms.
-        - time_ms (float array, 32): Shared snippet-relative sample times in ms.
-        - fs_hz (int): Native sampling rate, 20,000 Hz.
-        - amplitude_unit (str): "ADC counts".
-        - light_removed (bool): Whether light exclusion was requested.
-
-    Raises:
-        FileNotFoundError: Raw files for the requested session/shank are absent.
-        ValueError: Spike labels, timestamps and binary snippets do not align.
-    """
-    session, shank, cluster_id = unit_id.rsplit("_", 2)
-    prefix = Path(raw_data_dir) / "raw_data" / session / session
-    cluster_ids, times_ms = _read_spike_times(prefix, shank)
-    spk_path = Path(f"{prefix}.spk.{shank}")
-    expected_bytes = len(times_ms) * N_CHANNELS * N_SAMPLES * 2
-    if spk_path.stat().st_size != expected_bytes:
-        raise ValueError(f"Spike files do not align for {session}, shank {shank}")
-    selected = cluster_ids == int(cluster_id)
-    if remove_light:
-        selected &= _outside_light_intervals(times_ms, prefix)
-    snippets = np.memmap(spk_path, mode="r", dtype="<i2",
-                         shape=(len(times_ms), N_SAMPLES, N_CHANNELS))
-    return {
-        "unit_id": unit_id,
-        "waveforms": snippets[selected].transpose(0, 2, 1),
-        "spike_times_ms": times_ms[selected],
-        "time_ms": np.arange(N_SAMPLES) / FS_HZ * 1000,
-        "fs_hz": FS_HZ,
-        "amplitude_unit": "ADC counts",
-        "light_removed": remove_light,
-    }

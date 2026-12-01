@@ -1,44 +1,65 @@
-""" To load the dataset ACORN """
+"""Load ACORN mean waveforms and ground-truth labels."""
 
-from __future__ import annotations
-import numpy as np
-import pandas as pd
-from scipy.io import loadmat
-import matplotlib.pyplot as plt
 from pathlib import Path
 
+import numpy as np
+from scipy.io import loadmat
+
 from . import RAW_DATA_ROOT
-RAW_DATA_PATH = RAW_DATA_ROOT / 'Monkey' / 'ACORN' / 'acorn-dataset.mat'
+from ._unit_groups import map_unit_groups
 
-# regions: M1 or SMA
-# neuron types: Pyramidal tract neuron (PTN) vs. Interneuron (INT)
+RAW_DATA_PATH = RAW_DATA_ROOT / "Monkey" / "ACORN" / "acorn-dataset.mat"
+FS_HZ = 100_000
+LABELS = ["PTN", "INT"]
 
-LABELS = ['PTN', 'INT']
 
+def load_raw_acorn(raw_data_path: Path = RAW_DATA_PATH) -> dict:
+    """Read the three waveform representations supplied in the ACORN release.
 
-def load_raw_acorn(raw_data_path = RAW_DATA_PATH) -> dict:
+    Args:
+        raw_data_path: Path to `acorn-dataset.mat`.
+
+    Returns:
+        Dictionary in release order. Per-unit arrays have shape
+        `(n_units,)` unless specified.
+
+        - `fs_hz` (int): Native sampling rate, 100,000 Hz.
+        - `SNF` (float array, `(n_units, 1)`): Source signal-to-noise ratios.
+        - `labels` (str array): PTN, INT, or the unrecognized source code.
+        - `regions` (str array): The release's shared `M1/SMA` annotation.
+        - `originalWF` (float array, `(n_units, n_samples)`): Raw mean waveforms
+          in the source amplitude units.
+        - `cleanWF` (float array, `(n_units, n_samples)`): Source-cleaned
+          mean waveforms in the source amplitude units.
+        - `normalizedWF` (float array, `(n_units, n_samples)`): Source-cleaned
+          and normalized mean waveforms.
+        - `spikewidths` (float array, `(n_units, 1)`): Mean waveform widths in ms.
+        - `has_spike_times` (bool array): Always false for this release.
+        - `label_group` (str array): E, I, or Unknown.
+        - `region_area` (str array): `Motor cortex` for each unit.
+        - `region_group` (str array): `Neocortex` for each unit.
+
+    Raises:
+        AssertionError: The source file does not exist.
+    """
     assert raw_data_path.exists(), f"Raw data was not found: {raw_data_path}."
     content = loadmat(str(raw_data_path))
-    n_neurons = len(content['groundtruth'])
+    label_codes = content["groundtruth"].ravel()
+    label_names = {1: "INT", 2: "PTN"}
+    labels = np.asarray([label_names.get(code, str(code)) for code in label_codes], dtype=str)
+    n_neurons = len(labels)
     dataset = {
-        # metadata
-        'fs_hz': 100_000,
-        
-        # infos
-        'SNF': content['signaltonoise'],
-        'labels': np.array(['INT' if label==1 else 'PTN' for label in content['groundtruth']]),
-        'regions': np.full(n_neurons, 'M1/SMA'),
-
-        # waveform  shape (n_neurons, n_timepoints),
-        'originalWF': content['originalWF'],
-        'cleanWF': content['cleanWF'],
-        'normalizedWF': content['normalizedWF'],
-        
-        # spike properties
-        'spikewidths': content['spikewidths'].astype(float) / 1000,  # in ms
-
-        'has_spike_times': np.zeros(n_neurons, dtype=bool)
+        "fs_hz": FS_HZ,
+        "SNF": content["signaltonoise"],
+        "labels": labels,
+        "regions": np.full(n_neurons, "M1/SMA"),
+        "originalWF": content["originalWF"],
+        "cleanWF": content["cleanWF"],
+        "normalizedWF": content["normalizedWF"],
+        "spikewidths": content["spikewidths"].astype(float) / 1000,
+        "has_spike_times": np.zeros(n_neurons, dtype=bool),
     }
+    dataset.update(map_unit_groups("ACORN", dataset["labels"], dataset["regions"]))
     return dataset
 
 
@@ -52,37 +73,32 @@ SETTINGS = {
         "func": "median",
         "target_fs_hz": 1_000_000,
         "baseline_windows_ms": ((None, 0.01), (1.70, None)),
-    }
+    },
 }
 
 
-def _save_csv(data: np.ndarray | pd.DataFrame, saved_path: Path):
-    if isinstance(data, np.ndarray):
-        assert len(data.shape) == 2
-        df = pd.DataFrame(data, columns=np.arange(data.shape[1]))
-    else:
-        df = data
-    df.to_csv(saved_path, index=False)
+def plot_examples_WF(dataset: dict, picked: str, num_examples: int | None = None) -> None:
+    """Show waveforms grouped by the source cell labels.
 
+    Args:
+        dataset: Dictionary returned by `load_raw_acorn`.
+        picked: Waveform field to display.
+        num_examples: Maximum number of waveforms per class. None shows all.
+    """
+    import matplotlib.pyplot as plt
 
-
-def plot_examples_WF(dataset: dict, picked:str, num_examples: int | None = None):
     fig = plt.figure(figsize=(9, 3.2), layout="constrained")
     for cell_type, color in zip(("PTN", "INT"), ("#D55E00", "#0072B2")):
-        waveforms = dataset[picked][dataset['labels']==cell_type][:num_examples]
+        waveforms = dataset[picked][dataset["labels"] == cell_type][:num_examples]
         if num_examples:
             waveforms = waveforms[:num_examples]
-        # phase_results.loc[phase_results["cell_type"].eq(cell_type)].head(n_examples)
-        
+
         for i, waveform in enumerate(waveforms):
-            time_ms = np.arange(waveform.size) / 1e5 * 1000
-            plt.plot(time_ms, waveform, color=color, alpha=0.4,
-                     label=cell_type if i==0 else None)
-        
-        # plt.plot(time_ms, np.mean(waveforms, axis=0), color=color, alpha=1, label=cell_type)    # mean
-        
-        # ax.set(title=f"{cell_type} ({len(examples)} units)", xlabel="Time from waveform start (ms)")
-        # ax.spines[["top", "right"]].set_visible(False)
+            time_ms = np.arange(waveform.size) / FS_HZ * 1000
+            plt.plot(
+                time_ms, waveform, color=color, alpha=0.4,
+                label=cell_type if i == 0 else None,
+            )
 
     plt.xlabel("Time from waveform start (ms)")
     plt.ylabel("Mean waveform (µV)")

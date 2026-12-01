@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy.io import loadmat, savemat
 
-from neuron_ei.data import cellexplorer
+from neuron_ei.data import cellexplorer, load_dataset
 
 
 def _cell_array(vectors):
@@ -96,6 +96,29 @@ def test_raw_loader_preserves_vectors_time_axes_and_filtered_record_order(raw_co
     np.testing.assert_array_equal(dataset["troughToPeak"], [.25, 1.25, .25, .25])
     np.testing.assert_array_equal(dataset["polarity"], [-.5, .5, -.5, -.5])
     np.testing.assert_array_equal(dataset["peakVoltage"], [120., 121., 120., 120.])
+
+
+def test_raw_registry_returns_groups_without_replacing_cell_explorer_annotations(
+    raw_collection, monkeypatch
+):
+    path = raw_collection / "groundTruth_cell_list.mat"
+    overview = loadmat(path, simplify_cells=True)["gt"]
+    overview["menu_groundTruth"][[0, 2]] = ["Pyramidal", "Unknown"]
+    overview["menu_brainRegion"][[0, 2, 3]] = ["Unknown", "VISp", "PPT"]
+    savemat(path, {"gt": overview})
+    monkeypatch.setitem(
+        cellexplorer.SETTINGS, "loader", lambda: cellexplorer.load_raw_cellexplorer(raw_collection)
+    )
+
+    dataset = load_dataset("CellExplorer", "raw")
+
+    assert dataset["labels"].tolist() == ["Pyramidal", "SST", "Unknown", "PVVGAT"]
+    assert dataset["label_group"].tolist() == ["E", "I", "Unknown", "I"]
+    assert dataset["regions"].tolist() == ["Unknown", "CA1", "VISp", "PPT"]
+    assert dataset["region_area"].tolist() == [
+        "Unknown", "Hippocampus", "Visual cortex", "Pretectum"
+    ]
+    assert dataset["region_group"].tolist() == ["Unknown", "Hippocampus", "Neocortex", "Midbrain"]
 
 
 def test_raw_loader_preserves_spike_times_histograms_and_available_timing_metrics(raw_collection):

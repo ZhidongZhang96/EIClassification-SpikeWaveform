@@ -2,9 +2,28 @@
 
 import numpy as np
 import pytest
+from scipy.io import savemat
 
-from neuron_ei.data import load_data
+from neuron_ei.data import acorn, load_data
 from neuron_ei.preprocessing.waveform import prepare_WF
+
+
+def test_acorn_preserves_unknown_ground_truth_code_without_assigning_e(tmp_path):
+    path = tmp_path / "acorn-dataset.mat"
+    waveforms = np.zeros((3, 4))
+    savemat(path, {
+        "groundtruth": [[1], [2], [3]],
+        "signaltonoise": [[1], [1], [1]],
+        "originalWF": waveforms,
+        "cleanWF": waveforms,
+        "normalizedWF": waveforms,
+        "spikewidths": [[1], [1], [1]],
+    })
+
+    dataset = acorn.load_raw_acorn(path)
+
+    assert dataset["labels"].tolist() == ["INT", "PTN", "3"]
+    assert dataset["label_group"].tolist() == ["I", "E", "Unknown"]
 
 
 @pytest.fixture
@@ -19,12 +38,18 @@ def cohort_sources(monkeypatch, tmp_path):
         "unit_id": ["s1_1", "s2_1", "s1_2", "s2_2"],
         "regions": ["Neocortex", "CA1", "Neocortex", "CA1"],
         "session": ["s1", "s2", "s1", "s2"],
+        "label_group": ["E", "I", "I", "E"],
+        "region_area": ["Neocortex (unspecified)", "Hippocampus"] * 2,
+        "region_group": ["Neocortex", "Hippocampus"] * 2,
     }
     acorn = {
         "normalizedWF": np.pad(waveforms[:2], ((0, 0), (0, 169))),
         "fs_hz": 100_000,
         "labels": [["INT"], ["PTN"]],
         "regions": ["M1/SMA", "M1/SMA"],
+        "label_group": ["I", "E"],
+        "region_area": ["Motor cortex", "Motor cortex"],
+        "region_group": ["Neocortex", "Neocortex"],
     }
     monkeypatch.setattr(load_data, "PROCEED_DATA_ROOT", tmp_path)
     monkeypatch.setitem(load_data.SETTINGS["Sukman2022"], "loader", lambda: sukman)
@@ -52,7 +77,11 @@ def test_saved_cohort_matches_preparation_and_loads_without_raw_settings(
         raw[waveform_key], raw["fs_hz"], **settings["preparation"]
     )
 
-    assert load_data.build_proceed_dataset(dataset_id) == tmp_path / dataset_id / "dataset.npz"
+    path = load_data.build_proceed_dataset(dataset_id)
+    assert path == tmp_path / dataset_id / "dataset.npz"
+    with np.load(path, allow_pickle=False) as artifact:
+        for key in ("label_group", "region_area", "region_group"):
+            assert artifact[key].tolist() == [raw[key][row] for row in rows]
     monkeypatch.setattr(load_data, "SETTINGS", {})
     dataset = load_data.load_proceed_dataset(dataset_id)
 
@@ -62,6 +91,9 @@ def test_saved_cohort_matches_preparation_and_loads_without_raw_settings(
     assert dataset["positive_label"] == ("PYR", "PTN")[source_index]
     assert dataset["unit_id"].tolist() == ids
     assert dataset["regions"].tolist() == [raw["regions"][row] for row in rows]
+    for key in ("label_group", "region_area", "region_group"):
+        assert dataset[key].tolist() == [raw[key][row] for row in rows]
+    assert dataset["num_E"] == dataset["num_I"] == 1
     if source_index == 0:
         assert dataset["session"].tolist() == [raw["session"][row] for row in rows]
     else:
@@ -78,6 +110,7 @@ def test_saved_cohort_matches_preparation_and_loads_without_raw_settings(
 def test_spike_times_follow_selected_units_and_round_trip_without_pickle(cohort_sources):
     raw, _ = cohort_sources
     raw["regions"][0] = "CA1"
+    raw["region_area"][0] = raw["region_group"][0] = "Hippocampus"
     raw["has_spike_times"] = [True, False, True, True]
     raw["spike_times_s"] = [np.array([.125, .375]), np.nan, np.array([3.5]), np.array([])]
 
@@ -88,11 +121,39 @@ def test_spike_times_follow_selected_units_and_round_trip_without_pickle(cohort_
 
     dataset = load_data.load_proceed_dataset("R2")
     assert dataset["unit_id"].tolist() == ["s1_1", "s2_1", "s2_2"]
+    assert dataset["label_group"].tolist() == ["E", "I", "E"]
+    assert (dataset["num_E"], dataset["num_I"]) == (2, 1)
     assert dataset["has_spike_times"].tolist() == [True, False, True]
     assert dataset["spike_times_s"].shape == (3,)
     np.testing.assert_array_equal(dataset["spike_times_s"][0], [.125, .375])
     assert np.isnan(dataset["spike_times_s"][1])
     assert dataset["spike_times_s"][2].size == 0
+
+
+@pytest.mark.parametrize(
+    ("region_key", "included_regions"),
+    [
+        ("region_area", ("Visual cortex", "Hippocampus")),
+        ("region_group", ("Neocortex", "Hippocampus")),
+    ],
+)
+def test_cohort_matches_any_mapped_region_in_source_order(
+    monkeypatch, cohort_sources, region_key, included_regions
+):
+    raw, _ = cohort_sources
+    raw["regions"] = ["CA3", "SCig", "VISp", "CA1"]
+    raw["region_area"] = ["Hippocampus", "Superior colliculus", "Visual cortex", "Hippocampus"]
+    raw["region_group"] = ["Hippocampus", "Midbrain", "Neocortex", "Hippocampus"]
+    monkeypatch.setitem(
+        load_data.DATASETS, "R1", ("Sukman2022", (region_key, included_regions))
+    )
+
+    load_data.build_proceed_dataset("R1")
+    dataset = load_data.load_proceed_dataset("R1")
+
+    assert dataset["unit_id"].tolist() == ["s1_1", "s1_2", "s2_2"]
+    assert dataset["regions"].tolist() == ["CA3", "VISp", "CA1"]
+    assert dataset["label_group"].tolist() == ["E", "I", "E"]
 
 
 def test_prepared_artifact_without_spike_fields_reports_unavailable(cohort_sources, tmp_path):
@@ -104,6 +165,21 @@ def test_prepared_artifact_without_spike_fields_reports_unavailable(cohort_sourc
 
     assert dataset["has_spike_times"].tolist() == [False, False]
     assert all(np.isnan(times) for times in dataset["spike_times_s"])
+    assert dataset["label_group"].tolist() == ["E", "I"]
+    assert dataset["region_area"].tolist() == ["Unknown", "Unknown"]
+    assert dataset["region_group"].tolist() == ["Unknown", "Unknown"]
+    assert (dataset["num_neurons"], dataset["num_E"], dataset["num_I"]) == (2, 1, 1)
+
+
+def test_build_rejects_unclassified_units_in_selected_cohort(cohort_sources, tmp_path):
+    raw, _ = cohort_sources
+    raw["labels"][1] = "Untagged"
+    raw["label_group"][1] = "Unknown"
+
+    load_data.build_proceed_dataset("R1")
+    with pytest.raises(ValueError, match="R2.*Untagged"):
+        load_data.build_proceed_dataset("R2")
+    assert not (tmp_path / "R2" / "dataset.npz").exists()
 
 
 def test_missing_artifact_names_path_and_build_command(cohort_sources, tmp_path):

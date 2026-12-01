@@ -7,12 +7,12 @@ metrics. It excludes Juxta records and the known YMV01 duplicate.
 
 from pathlib import Path
 
-import h5py
 import numpy as np
 import pandas as pd
 from scipy.io import loadmat
 
 from . import RAW_DATA_ROOT
+from ._unit_groups import map_unit_groups
 
 RAW_DATA_DIR = RAW_DATA_ROOT / "Rodent" / "CellExplorer"
 GT_PATH = RAW_DATA_DIR / "groundTruth_cell_list.mat"
@@ -32,6 +32,9 @@ def load_raw_cellexplorer(raw_data_dir: Path = RAW_DATA_DIR) -> dict:
 
         - `labels` (str array): Original ground-truth labels.
         - `regions` (str array): Source brain-region names.
+        - `label_group` (str array): E, I, or Unknown for unclassified units.
+        - `region_area` (str array): Intermediate anatomical category.
+        - `region_group` (str array): Broad anatomical category.
         - `session` (str array): Source recording session names.
         - `UID` (int or float array): Source unit IDs, with NaN if missing.
         - `UID_session` (int array): Zero-based positions in the source session.
@@ -179,11 +182,11 @@ def load_raw_cellexplorer(raw_data_dir: Path = RAW_DATA_DIR) -> dict:
             "isi": general.get("isis", {}),
         }
 
+    dataset.update(map_unit_groups("CellExplorer", dataset["labels"], dataset["regions"]))
     return dataset
 
 
-# Raw-source settings. The prepared builder expects a shared waveform grid and
-# a binary label pair, while this collection varies by neuron and is multiclass.
+# Waveform grids vary by neuron. This source has no preparation recipe yet.
 SETTINGS = {
     "loader": load_raw_cellexplorer,
     "data_source": RAW_DATA_DIR,
@@ -256,6 +259,8 @@ def read_cellexplorer_mat(path: Path, variable: str) -> dict:
         Source struct fields as nested dictionaries, arrays, and strings.
         Singleton axes are squeezed.
     """
+    import h5py
+
     if not h5py.is_hdf5(path):
         return loadmat(path, variable_names=[variable], simplify_cells=True)[variable]
 
