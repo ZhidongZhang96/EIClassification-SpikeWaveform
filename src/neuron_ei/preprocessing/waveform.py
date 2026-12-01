@@ -15,7 +15,8 @@ def prepare_WF(
     upsampling_factor: int | None = None,
     *,
     baseline_windows_ms: tuple[tuple[float | None, float | None], ...] | None = None,
-) -> np.ndarray | tuple[np.ndarray, int]:
+    target_fs_hz: float | None = None,
+) -> np.ndarray:
     """Center and normalize waveforms, then optionally interpolate them.
 
     Baseline samples are selected on the native sampling grid before any
@@ -26,29 +27,33 @@ def prepare_WF(
             arbitrary amplitude units.
         fs_hz: Native sampling frequency in Hz, finite and strictly positive.
         func: Baseline statistic, either 'mean' or 'median'.
-        upsampling_factor: Optional interpolation factor.
+        upsampling_factor: Optional integer interpolation factor. Use a single
+            interpolation option.
         baseline_windows_ms: Optional baseline windows in milliseconds from
             the first recorded sample, following the rules of ``center_spikes``.
             A None endpoint uses the corresponding waveform boundary. Passing
             None for the entire parameter uses the complete waveform.
+        target_fs_hz: Optional finite target sampling frequency in Hz, at least
+            as high as `fs_hz`. The grid starts at the first native sample and
+            ends at or before the last native sample.
 
     Returns:
-        np.ndarray | tuple[np.ndarray, int]: Normalized waveforms when no
-            interpolation is requested; otherwise the interpolated waveforms
-            and their sampling frequency in Hz.
+        Normalized waveforms when no interpolation is requested. Otherwise,
+        a pair of interpolated waveforms and their sampling frequency in Hz.
 
     Raises:
-        ValueError: Baseline inputs fail validation in ``center_spikes``.
+        ValueError: Baseline inputs fail validation in `center_spikes`, the
+            target rate is invalid, or both interpolation options are supplied.
     """
     waveforms = center_spikes(
         waveforms, fs_hz, baseline_windows_ms=baseline_windows_ms, func=func
     )
     waveforms = normalized_spikes(waveforms)
-    if upsampling_factor:
-        waveforms, fs_hz = upsampling_spikes(waveforms, fs_hz, upsampling_factor)
-        return waveforms, fs_hz
-    else: 
-        return waveforms
+    if upsampling_factor or target_fs_hz is not None:
+        return upsampling_spikes(
+            waveforms, fs_hz, upsampling_factor, target_fs_hz=target_fs_hz
+        )
+    return waveforms
 
 
 def center_spikes(
@@ -167,33 +172,49 @@ def normalized_spikes(waveforms: np.ndarray) -> np.ndarray:
     
 
 
-def upsampling_spikes(waveforms: np.ndarray, fs_hz: float, factor = 10) -> tuple[np.ndarray, int]:
-    """Interpolate the waveforms by spline 
-
-    **NOTE: Remember to fix the SINGLE sampling rate shared by all dataset for downstream analysis !!** 
+def upsampling_spikes(
+    waveforms: np.ndarray,
+    fs_hz: float,
+    factor: int | None = None,
+    *,
+    target_fs_hz: float | None = None,
+) -> np.ndarray:
+    """Interpolate waveforms on a uniform grid using cubic splines.
 
     Args:
-        waveforms (np.ndarray): 
-            2D array with shape (n_neurons, n_timepoints)
-        fs_hz (float): 
-            The sampling frequency of the waveforms
-        factor (int, optional): 
-            Number of points should be interpolated within each pair of original data point. Defaults to 10.
+        waveforms: Finite 2D array of shape (n_neurons, n_timepoints), with at
+            least two native samples per waveform.
+        fs_hz: Native sampling frequency in Hz.
+        factor: Integer interpolation factor. Defaults to 10 when neither
+            interpolation option is supplied.
+        target_fs_hz: Optional finite target rate in Hz, at least `fs_hz`.
 
     Returns:
-        tuple[np.ndarray, int]: The new waveforms and new sampling frequency
+        Interpolated waveforms in the input amplitude units and their sampling
+        frequency in Hz.
+
+    Raises:
+        ValueError: The target rate is invalid or both options are supplied.
     """
     n_time = waveforms.shape[1]
-    t = np.arange(n_time) / fs_hz * 1000   # in ms
-    waveforms_new = []
-    for wf in waveforms:
-        spline = CubicSpline(t, wf)
-        t_new = np.linspace(
-            t[0], t[-1],
-            (n_time - 1) * factor + 1
-        )
-        waveforms_new.append(spline(t_new))
-        del spline
-    waveforms_new = np.asarray(waveforms_new)
-    fs_hz_new =  fs_hz * (waveforms_new.shape[1] - 1) / (waveforms.shape[1] - 1)
-    return waveforms_new, int(fs_hz_new)
+    time_ms = np.arange(n_time) / fs_hz * 1000
+    if target_fs_hz is None:
+        factor = 10 if factor is None else factor
+        target_time_ms = np.linspace(time_ms[0], time_ms[-1], (n_time - 1) * factor + 1)
+        output_fs_hz = int(fs_hz * (target_time_ms.size - 1) / (n_time - 1))
+    else:
+        if factor is not None:
+            raise ValueError("Specify either upsampling_factor or target_fs_hz.")
+        if not np.isfinite(target_fs_hz) or target_fs_hz < fs_hz:
+            raise ValueError("target_fs_hz must be finite and at least fs_hz.")
+
+        # Include the last native sample only when it falls on the target grid.
+        # Allow one floating-point step for an exactly aligned endpoint.
+        target_intervals = (n_time - 1) * target_fs_hz / fs_hz
+        last_index = int(np.nextafter(target_intervals, np.inf))
+        target_time_ms = np.arange(last_index + 1) / target_fs_hz * 1000
+        target_time_ms[-1] = min(target_time_ms[-1], time_ms[-1])
+        output_fs_hz = target_fs_hz
+
+    spline = CubicSpline(time_ms, waveforms, axis=1, extrapolate=False)
+    return spline(target_time_ms)

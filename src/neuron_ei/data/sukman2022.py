@@ -140,7 +140,7 @@ SETTINGS = {
     "labels": LABELS,
     "preparation": {
         "func": "median",
-        "upsampling_factor": 5,
+        "target_fs_hz": 1_000_000,
         "baseline_windows_ms":  ((None, 0.10), (1.50, None)),
     }
 }

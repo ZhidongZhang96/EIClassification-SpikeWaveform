@@ -34,13 +34,13 @@ DATASETS = {
 def load_dataset(animal: str, name: str, type: str) -> dict:
     """Load a raw release through the existing species and source interface."""
     if type == "raw":
-        return load_raw_dataset(animal, name)
+        return load_raw_dataset(name)
     raise ValueError("Use load_proceed_dataset(dataset_id) for prepared data.")
 
 
 def load_raw_dataset(animal: str, name: str) -> dict:
     """Read a source release in its native representation."""
-    if name not in RAW_SOURCES[animal]:
+    if name not in RAW_SOURCES:
         raise KeyError(name)
     return SETTINGS[name]["loader"]()
 
@@ -88,8 +88,7 @@ def build_proceed_dataset(dataset_id: str, *, overwrite: bool = False) -> Path:
 
     # preprocess waveform data
     preparation = settings["preparation"]
-    prepared = prepare_WF(raw[waveform_key][selection], native_fs_hz, **preparation)
-    waveforms, fs_hz = prepared if isinstance(prepared, tuple) else (prepared, native_fs_hz)
+    waveforms = prepare_WF(raw[waveform_key][selection], native_fs_hz, **preparation) 
     metadata = {
         "dataset_id": dataset_id,
         "source": source,
@@ -97,7 +96,7 @@ def build_proceed_dataset(dataset_id: str, *, overwrite: bool = False) -> Path:
         "waveform_key": waveform_key,
         "preparation": preparation,
         "native_fs_hz": native_fs_hz,
-        "fs_hz": fs_hz,
+        "fs_hz": preparation['target_fs_hz'],
         "labels_unique": settings["labels"],
         "positive_label": settings["positive_label"],
     }
@@ -152,7 +151,7 @@ def load_proceed_dataset(dataset_id: str) -> dict:
         - `preparation` (dict): Arguments used for waveform preparation.
 
             - `func` (str): Baseline statistic.
-            - `upsampling_factor` (int or None): Interpolation factor.
+            - `target_fs_hz` (float or None): Target rate in Hz of interpolation.
             - `baseline_windows_ms` (list of pairs or None): Window bounds in
               milliseconds from the first native sample. A None bound means
               the corresponding waveform endpoint.
