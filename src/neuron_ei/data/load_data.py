@@ -9,36 +9,41 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from neuron_ei.preprocessing.waveform import prepare_WF
-from . import PROJECT_ROOT, PROCEED_DATA_ROOT, acorn, sukman2022
+from . import PROJECT_ROOT, PROCEED_DATA_ROOT, acorn, su2026, sukman2022
 
 
-RAW_SOURCES = [
+RAW_SOURCES = (
+    # Monkey
     "ACORN",
-    "Sukman2022"
-]
+    "Su2026",
 
+    # Rodent
+    "Sukman2022"
+)
 
 SETTINGS = {
     "Sukman2022": sukman2022.SETTINGS,
     "ACORN": acorn.SETTINGS,
+    "Su2026": su2026.SETTINGS,
 }
 
 
 DATASETS = {
     "R1": ("Sukman2022", "Neocortex"),
     "R2": ("Sukman2022", "CA1"),
-    "M1": ("ACORN", None),
+    "M1": ("ACORN", None),  # Motor cortex (M1/SMA)
+    "M2": ("Su2026", None)  # Visual cortex (V4)
 }
 
 
-def load_dataset(animal: str, name: str, type: str) -> dict:
-    """Load a raw release through the existing species and source interface."""
+def load_dataset(name: str, type: str) -> dict:
+    """Load a raw release by its registered source name."""
     if type == "raw":
         return load_raw_dataset(name)
     raise ValueError("Use load_proceed_dataset(dataset_id) for prepared data.")
 
 
-def load_raw_dataset(animal: str, name: str) -> dict:
+def load_raw_dataset(name: str) -> dict:
     """Read a source release in its native representation."""
     if name not in RAW_SOURCES:
         raise KeyError(name)

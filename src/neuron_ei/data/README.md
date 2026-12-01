@@ -3,11 +3,12 @@
 ## Data overview
 
 
-| ID | Species | Cohort | Units | Source | Prepared rate |
+| ID | Species | Cohort | Units | Source | Prepared rate (Hz) |
 | --- | --- | --- | --- | --- | --- |
-| `R1` | Mouse | Neocortex | 63 (34 PYR, 29 PV) | Sukman2022 | 100 kHz |
-| `R2` | Mouse | Hippocampal CA1 | 449 (377 PYR, 72 PV) | Sukman2022 | 100 kHz |
-| `M1` | Macaque | Motor cortex (M1/SMA) | 87 (65 PTN, 22 INT) | ACORN | 1 MHz |
+| `R1` | Mouse | Neocortex | 63 (34 PYR, 29 PV) | Sukman2022 | 1_000_000 |
+| `R2` | Mouse | Hippocampal CA1 | 449 (377 PYR, 72 PV) | Sukman2022 | 1_000_000 |
+| `M1` | Macaque | Motor cortex (M1/SMA) | 87 (65 PTN, 22 INT) | ACORN | 1_000_000 |
+| `M2` | Macaque | Visual cortex | 106 (50 E, 56 I) | Su2026 | 1_000_000 |
 
 
 

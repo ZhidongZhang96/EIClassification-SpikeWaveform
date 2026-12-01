@@ -186,7 +186,7 @@ def plot_mi_vs_spearman(result: FeatureAssociations, dataset_name = None) -> tup
     fig, ax = plt.subplots(figsize=(6, 4), layout="constrained")
     ax.scatter(rho, mi, color="#0072B2")
     ax.set(xlabel="Spearman |ρ|", ylabel="MI (bits)")
-    ax.set_ylim(bottom=-0.01)
+    ax.set_ylim(bottom=-0.08)
     ax.set_xlim(left=0,right=1)
     if dataset_name:
         ax.set_title(dataset_name)

@@ -35,8 +35,8 @@ def cohort_sources(monkeypatch, tmp_path):
 @pytest.mark.parametrize(
     ("dataset_id", "source_index", "rows", "ids", "labels", "prepared_rate"),
     [
-        ("R1", 0, [0, 2], ["s1_1", "s1_2"], ["PYR", "PV"], 100_000),
-        ("R2", 0, [1, 3], ["s2_1", "s2_2"], ["PV", "PYR"], 100_000),
+        ("R1", 0, [0, 2], ["s1_1", "s1_2"], ["PYR", "PV"], 1_000_000),
+        ("R2", 0, [1, 3], ["s2_1", "s2_2"], ["PV", "PYR"], 1_000_000),
         ("M1", 1, [0, 1], ["ACORN:0", "ACORN:1"], ["INT", "PTN"], 1_000_000),
     ],
 )
@@ -48,7 +48,7 @@ def test_saved_cohort_matches_preparation_and_loads_without_raw_settings(
     source = ("Sukman2022", "ACORN")[source_index]
     settings = load_data.SETTINGS[source]
     waveform_key = settings["waveform_key"]
-    expected, _ = prepare_WF(
+    expected = prepare_WF(
         raw[waveform_key], raw["fs_hz"], **settings["preparation"]
     )
 
@@ -70,7 +70,7 @@ def test_saved_cohort_matches_preparation_and_loads_without_raw_settings(
     assert dataset["source"] == source
     assert dataset["native_fs_hz"] == raw["fs_hz"]
     assert dataset["waveform_key"] == waveform_key
-    assert dataset["preparation"]["upsampling_factor"] == settings["preparation"]["upsampling_factor"]
+    assert dataset["preparation"]["target_fs_hz"] == prepared_rate
 
 
 def test_missing_artifact_names_path_and_build_command(cohort_sources, tmp_path):

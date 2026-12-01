@@ -37,13 +37,36 @@ def test_preparation_supports_full_window_centering(windows, func, expected):
 
 
 def test_preparation_interpolates_with_the_default_full_window_baseline():
-    actual, fs_hz = prepare_WF(
+    actual = prepare_WF(
         np.array([[1., 1., 10., -4., 2.]]), 1_000,
         func="mean", upsampling_factor=2,
     )
 
-    assert fs_hz == 2_000
     np.testing.assert_allclose(actual[:, ::2], [[-.125, -.125, 1., -.75, 0.]])
+
+
+@pytest.mark.parametrize("n_native, last_sample_us", [(52, 1_700), (51, 1_666)])
+def test_preparation_interpolates_on_the_target_sampling_grid(n_native, last_sample_us):
+    native = np.arange(n_native, dtype=float)
+    waveforms = np.stack((native, -2 * native))
+
+    actual = prepare_WF(waveforms, 30_000, target_fs_hz=1_000_000)
+
+    # A linear input gives a known normalized value at each 1 µs grid point.
+    expected = 0.06 * np.arange(last_sample_us + 1) / (n_native - 1) - 1
+    np.testing.assert_allclose(actual, [expected, -expected], atol=1e-14)
+
+
+def test_preparation_rejects_both_interpolation_options():
+    with pytest.raises(ValueError, match="upsampling_factor.*target_fs_hz"):
+        prepare_WF(np.array([[0., -1., 0.]]), 30_000,
+                   upsampling_factor=2, target_fs_hz=1_000_000)
+
+
+@pytest.mark.parametrize("target_fs_hz", [0, 20_000, np.nan, np.inf])
+def test_preparation_rejects_invalid_target_sampling_rates(target_fs_hz):
+    with pytest.raises(ValueError, match="target_fs_hz"):
+        prepare_WF(np.array([[0., -1., 0.]]), 30_000, target_fs_hz=target_fs_hz)
 
 
 def test_centering_uses_same_sample_times_for_different_troughs():
@@ -228,11 +251,10 @@ def test_prepare_waveforms_forwards_baseline_windows_and_reducer():
 def test_preparation_centers_and_normalizes_before_interpolation():
     waveforms = np.array([[3., 3., 9., -5., 0., 1., 2.]])
 
-    actual, fs_hz = prepare_WF(
+    actual = prepare_WF(
         waveforms, 1_000, func="mean", upsampling_factor=2,
         baseline_windows_ms=((0., 3.),),
     )
 
-    assert fs_hz == 2_000
     assert actual.shape == (1, 13)
     np.testing.assert_allclose(actual[:, ::2], [[-.2, -.2, .4, -1., -.5, -.4, -.3]])
