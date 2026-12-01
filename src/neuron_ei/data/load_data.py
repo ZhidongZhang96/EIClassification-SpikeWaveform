@@ -59,6 +59,8 @@ def _proceed_path(dataset_id: str) -> Path:
 def build_proceed_dataset(dataset_id: str, *, overwrite: bool = False) -> Path:
     """Prepare a registered cohort from its raw release and save one artifact.
 
+    Store available spike trains in seconds on the source recording clock.
+
     Args:
         dataset_id: Registered cohort ID, such as `R1`, `R2`, or `M1`.
         overwrite: Replace an existing artifact after the new write succeeds.
@@ -117,6 +119,18 @@ def build_proceed_dataset(dataset_id: str, *, overwrite: bool = False) -> Path:
     if "session" in raw:
         arrays["session"] = np.asarray(raw["session"], dtype=str)[selection]
 
+    # spike times
+    has_spike_times = np.asarray(
+        raw.get("has_spike_times", np.zeros(labels.size, dtype=bool)), dtype=bool
+    )[selection]
+    arrays["has_spike_times"] = has_spike_times
+    if has_spike_times.any():
+        cohort_trains = np.asarray(raw["spike_times_s"], dtype=object)[selection]
+        trains = [np.asarray(train, dtype=float) for train in cohort_trains[has_spike_times]]
+        # A flat numeric array and offsets keep variable-length trains pickle-free.
+        arrays["spike_times_values_s"] = np.concatenate(trains)
+        arrays["spike_times_offsets"] = np.cumsum([0, *(train.size for train in trains)])
+
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as temporary_directory:
         draft = Path(temporary_directory) / path.name
@@ -145,6 +159,11 @@ def load_proceed_dataset(dataset_id: str) -> dict:
           zero-based release row IDs.
         - `session` (str array, n_units, optional): Recording session IDs when
           provided by the source.
+        - `has_spike_times` (bool array, n_units): Whether the artifact stores
+          a spike train for each unit. False for older waveform-only artifacts.
+        - `spike_times_s` (object array, n_units): One 1D float array per unit
+          with spike times in seconds on the source recording clock. Missing
+          trains are `np.nan`. A supplied train with zero events is an empty array.
         - `fs_hz` (int or float): Prepared sampling rate in Hz.
         - `native_fs_hz` (int or float): Source sampling rate in Hz.
         - `positive_label` (str): Source label used as the positive class.
@@ -186,4 +205,17 @@ def load_proceed_dataset(dataset_id: str) -> dict:
                     f"{path} contains dataset {metadata['dataset_id']!r}, expected {dataset_id!r}."
                 )
             arrays = {key: artifact[key] for key in artifact.files if key != "metadata"}
+
+    has_spike_times = arrays.setdefault(
+        "has_spike_times", np.zeros(len(arrays["labels"]), dtype=bool)
+    )
+    spike_times = np.full(has_spike_times.shape, np.nan, dtype=object)
+    if has_spike_times.any():
+        values = arrays.pop("spike_times_values_s")
+        offsets = arrays.pop("spike_times_offsets")
+        for unit, start, stop in zip(
+            np.flatnonzero(has_spike_times), offsets[:-1], offsets[1:], strict=True
+        ):
+            spike_times[unit] = values[start:stop]
+    arrays["spike_times_s"] = spike_times
     return {**metadata, **arrays, "artifact_id": artifact_id}

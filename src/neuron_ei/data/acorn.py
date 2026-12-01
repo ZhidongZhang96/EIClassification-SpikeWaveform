@@ -36,6 +36,8 @@ def load_raw_acorn(raw_data_path = RAW_DATA_PATH) -> dict:
         
         # spike properties
         'spikewidths': content['spikewidths'].astype(float) / 1000,  # in ms
+
+        'has_spike_times': np.zeros(n_neurons, dtype=bool)
     }
     return dataset
 

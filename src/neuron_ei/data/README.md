@@ -3,12 +3,12 @@
 ## Data overview
 
 
-| ID | Species | Cohort | Units | Source | Prepared rate (Hz) |
-| --- | --- | --- | --- | --- | --- |
-| `R1` | Mouse | Neocortex | 63 (34 PYR, 29 PV) | Sukman2022 | 1_000_000 |
-| `R2` | Mouse | Hippocampal CA1 | 449 (377 PYR, 72 PV) | Sukman2022 | 1_000_000 |
-| `M1` | Macaque | Motor cortex (M1/SMA) | 87 (65 PTN, 22 INT) | ACORN | 1_000_000 |
-| `M2` | Macaque | Visual cortex | 106 (50 E, 56 I) | Su2026 | 1_000_000 |
+| ID | Species | Cohort | Units | Source | Prepared rate (Hz) | has Spike times?
+| --- | --- | --- | --- | --- | --- | -- |
+| `R1` | Mouse | Neocortex | 63 (34 PYR, 29 PV) | Sukman2022 | 1_000_000 | ❌|
+| `R2` | Mouse | Hippocampal CA1 | 449 (377 PYR, 72 PV) | Sukman2022 | 1_000_000 | 5 of 449 |
+| `M1` | Macaque | Motor cortex (M1/SMA) | 87 (65 PTN, 22 INT) | ACORN | 1_000_000 |❌ |
+| `M2` | Macaque | Visual cortex | 106 (50 E, 56 I) | Su2026 | 1_000_000 |✅ |
 
 
 
@@ -27,6 +27,11 @@
 Source modules define raw readers and preparation recipes in `SETTINGS`.
 The shared builder selects a cohort and saves prepared waveforms with their
 sampling rate, original labels, unit metadata, and preparation settings.
+`has_spike_times` and `spike_times_s` follow the same unit order as the
+waveforms. Available trains preserve the source timestamps in seconds. A
+missing train is `np.nan`, and a supplied train with zero events is an empty
+array. Older artifacts report all trains as unavailable. Rebuild them with
+`overwrite=True` to include timestamps from the raw release.
 
 ```python
 from neuron_ei.data import build_proceed_dataset, load_proceed_dataset

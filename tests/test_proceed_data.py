@@ -71,6 +71,39 @@ def test_saved_cohort_matches_preparation_and_loads_without_raw_settings(
     assert dataset["native_fs_hz"] == raw["fs_hz"]
     assert dataset["waveform_key"] == waveform_key
     assert dataset["preparation"]["target_fs_hz"] == prepared_rate
+    assert dataset["has_spike_times"].tolist() == [False] * len(ids)
+    assert all(np.isnan(times) for times in dataset["spike_times_s"])
+
+
+def test_spike_times_follow_selected_units_and_round_trip_without_pickle(cohort_sources):
+    raw, _ = cohort_sources
+    raw["regions"][0] = "CA1"
+    raw["has_spike_times"] = [True, False, True, True]
+    raw["spike_times_s"] = [np.array([.125, .375]), np.nan, np.array([3.5]), np.array([])]
+
+    path = load_data.build_proceed_dataset("R2")
+    with np.load(path, allow_pickle=False) as artifact:
+        for key in artifact.files:
+            assert not artifact[key].dtype.hasobject
+
+    dataset = load_data.load_proceed_dataset("R2")
+    assert dataset["unit_id"].tolist() == ["s1_1", "s2_1", "s2_2"]
+    assert dataset["has_spike_times"].tolist() == [True, False, True]
+    assert dataset["spike_times_s"].shape == (3,)
+    np.testing.assert_array_equal(dataset["spike_times_s"][0], [.125, .375])
+    assert np.isnan(dataset["spike_times_s"][1])
+    assert dataset["spike_times_s"][2].size == 0
+
+
+def test_prepared_artifact_without_spike_fields_reports_unavailable(cohort_sources, tmp_path):
+    path = tmp_path / "M1" / "dataset.npz"
+    path.parent.mkdir()
+    np.savez_compressed(path, metadata='{"dataset_id": "M1"}', labels=["PTN", "INT"])
+
+    dataset = load_data.load_proceed_dataset("M1")
+
+    assert dataset["has_spike_times"].tolist() == [False, False]
+    assert all(np.isnan(times) for times in dataset["spike_times_s"])
 
 
 def test_missing_artifact_names_path_and_build_command(cohort_sources, tmp_path):
