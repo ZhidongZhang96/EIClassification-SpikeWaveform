@@ -18,23 +18,26 @@ Each model module defines `build_pipeline(**classifier_params)` and
 from neuron_ei.models import logistic_regression, train_and_evaluate
 
 result = train_and_evaluate(
-    X,
+    X[["duration_ms"]],
     y,
     logistic_regression.build_pipeline(),
     logistic_regression.get_param_grid(),
+    metrics=("roc_auc", "balanced_accuracy"),
+    balance_classes=True,
+    n_repeats=100,
 )
 
 final_model = result["final_model"]
 cv_results = result["cv_results"]
-print("ROC AUC:", cv_results["test_roc_auc"].mean())
+print(result["repetition_scores"].agg(["mean", "std"]))
 print("Final parameters:", result["best_params"])
 ```
 
 Use `decision_tree`, `svm`, `knn`, or `xgboost` in place of `logistic_regression`
-to change models. Pass estimator-specific options to `build_pipeline()`, such as
-`class_weight="balanced"` for logistic regression or `weights="distance"` for KNN.
-Both builders and grid functions return fresh objects. Edit the returned grid to
-customize tuning; searched values override the corresponding builder options.
+to change models, or supply your own scikit-learn pipeline and grid. Select any
+nonempty set of feature columns before calling the trainer. Use a one-column
+DataFrame, as shown above, for a single predictor. Edit the returned grid to
+customize tuning. Searched values override the corresponding builder options.
 
 XGBoost additionally requires the [XGBoost package](https://xgboost.readthedocs.io/en/stable/install.html)
 in the Python environment running the analysis:
@@ -62,10 +65,14 @@ as `0`, as in the notebook's PTN-versus-other example.
 - `cv` specifies inner and outer fold counts, respectively. Both splitters use
   shuffled stratified folds. `random_state` controls these splitters; estimator
   randomness is configured separately in each model's builder.
+- `n_repeats` defaults to 1. Each repetition tests each unit once and tunes
+  on every outer training fold. The final full-data search runs once.
 - `scoring` selects hyperparameters in the inner CV. `metrics` controls outer-CV
   evaluation and defaults to ROC AUC, balanced accuracy, and average precision.
-- Preprocessing is fitted inside each CV training fold. Invalid fitting or
-  scoring configurations propagate scikit-learn errors.
+- Preprocessing is fitted inside each CV training fold. With
+  `balance_classes=True`, each classifier fit computes balanced sample weights
+  from its own training labels. The classifier must support `sample_weight`.
+  Use `balance_classes=False` with KNN.
 - After evaluation, a new search on all supplied samples selects parameters and
   fits the final pipeline. Its training data includes every supplied sample;
   generalization estimates come from the outer-fold scores.
@@ -75,13 +82,28 @@ The return value is a dictionary:
 | Key | Contents |
 | --- | --- |
 | `final_model` | Full-data fitted pipeline, ready for prediction |
-| `cv_results` | `cross_validate` results: scores, timings, and fitted outer-fold searches under `estimator` |
+| `cv_results` | Outer-fold scores and timings, fitted searches under `estimator`, and positional row arrays under `indices["train"]` and `indices["test"]` |
+| `repetition_scores` | One mean outer-fold score per repetition and metric |
 | `best_params` | Hyperparameters selected by the final full-data search |
+| `runtime_fitting_s` | Wall-clock seconds for the final full-data search and refit |
+| `runtime_compute_s` | Wall-clock seconds recorded for completed observed CV, permutations, and final fit, including checkpoints |
+| `permutation_results` | Global permutation scores and empirical p-value per metric |
 
 Access fold-wise selections with
 `[search.best_params_ for search in cv_results["estimator"]]`.
-Keep printing, plotting, coefficients, and other model-specific interpretation
-in the calling notebook.
+Keep row order, labels, fold counts, and an integer seed fixed to match both
+CV levels across feature sets or models.
+
+Set `n_repeats` for the observed outer CV and `n_permutations` for the
+dataset-wide label permutation test. Every draw uses one relabeled dataset
+and the full `n_repeats` outer CV procedure. The p-value compares the observed
+mean outer score with the permutation means. Use `n_jobs` for parallel workers
+and `permutation_cache_dir` to reuse completed permutation draws. Supply
+`checkpoint_dir` and a fixed seed to also reuse completed observed CV
+repetitions and the final full-data fit. `runtime_compute_s` uses the original
+timing of each completed job, counting overlapping permutation jobs once.
+It excludes gaps between jobs and unfinished work. `runtime_fitting_s` retains
+the original final fit time on a resumed run.
 
 ## Adding a model
 
@@ -94,3 +116,45 @@ shared workflow in `tests/test_models.py`.
 From the repository root, run the focused checks with
 `PYTHONPATH=src python -m pytest tests/test_models.py -q`, or run all checks with
 `PYTHONPATH=src python -m pytest -q`.
+
+## Waveform feature-set comparison
+
+Open [feature_importance.ipynb](../../notebooks/feature_importance.ipynb) in the
+`ei-classification` environment and choose `R1` (Sukman neocortex),
+`R2` (Sukman CA1), or `M1` (ACORN M1/SMA). With `LOAD_RESULTS = True`,
+**Run All** displays any saved results for that ID. Set `LOAD_RESULTS = False`
+to fit from `data/proceed/<DATASET>/dataset.npz`. The single-feature benchmark
+defaults to 50 repeats and 100 permutations and writes results to
+`out/<DATASET>/model/feature_importance/single_feature/`.
+
+To resume an interrupted fit, rerun with `LOAD_RESULTS = False` and the same
+settings. The notebook saves completed observed repetitions and final fits in
+`.fit_cache/` under the dataset's feature-importance output directory.
+Completed permutation draws are saved in `single_feature/.null_cache/`.
+
+Set `RUN_COMBINATIONS = True` to enable the feature-set sweep. To run it after
+the single-feature benchmark, set `LOAD_RESULTS = False` and
+`RUN_SINGLE_FEATURES = False`. The sweep fits pairs and larger sets and combines
+them with the saved single-feature rows in `feature_set_sweep/`. Set
+`SWEEP_MIN_FEATURES = 1` to refit single features in the sweep.
+
+For plots from a saved sweep, pass `repetition_scores.csv` to
+`plot_single_feature_scores` in [plot.py](../features/plot.py). Each plot
+shows the overall mean as a diamond with horizontal bars spanning ±1 sample SD.
+The summary uses the sample SD across repetition means to describe split sensitivity.
+
+```python
+import pandas as pd
+from neuron_ei.features.plot import plot_single_feature_scores
+
+scores = pd.read_csv("out/M1/model/feature_importance/feature_set_sweep/repetition_scores.csv")
+fig, ax = plot_single_feature_scores(
+    scores, metric="balanced_accuracy", dataset_name="M1"
+)
+```
+
+For optional inspection, [model_inspection.py](model_inspection.py) provides
+`explain_full_model(X, cv_results=result["cv_results"], model="logistic_regression")`.
+Pass the exact fitted feature DataFrame in its original row and column order.
+The helper reads logistic coefficients or computes held-out SHAP values for
+SVM, KNN, and XGBoost. These three models require the optional SHAP package.

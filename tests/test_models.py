@@ -7,7 +7,8 @@ import pandas as pd
 import pytest
 from sklearn.datasets import make_classification
 from sklearn.metrics import accuracy_score, roc_auc_score
-from sklearn.model_selection import GridSearchCV, StratifiedKFold, permutation_test_score
+from sklearn.model_selection import GridSearchCV, RepeatedStratifiedKFold, StratifiedKFold, permutation_test_score
+from sklearn.utils.class_weight import compute_sample_weight
 
 
 def test_logistic_regression_pipeline_and_grid_fit_feature_data():
@@ -127,8 +128,13 @@ def test_training_keeps_default_fold_counts_and_accepts_scoring_options():
         np.testing.assert_allclose(cv_results["test_accuracy"][fold], expected)
 
 
-@pytest.mark.parametrize("use_pandas", [False, True])
-def test_permutation_results_match_sklearn_nested_permutation_test(use_pandas):
+@pytest.mark.parametrize(
+    ("use_pandas", "n_jobs", "n_repeats"),
+    [(False, 1, 1), (True, 2, 3)],
+)
+def test_permutation_results_match_sklearn_nested_permutation_test(
+    use_pandas, n_jobs, n_repeats
+):
     from neuron_ei.models import train_and_evaluate
     from neuron_ei.models.logistic_regression import build_pipeline
 
@@ -147,9 +153,12 @@ def test_permutation_results_match_sklearn_nested_permutation_test(use_pandas):
         param_grid,
         cv=(2, 3),
         n_permutations=4,
+        n_jobs=n_jobs,
+        n_repeats=n_repeats,
         random_state=17,
     )
 
+    assert len(result["repetition_scores"]) == n_repeats
     for metric in ("roc_auc", "balanced_accuracy", "average_precision"):
         search = GridSearchCV(
             build_pipeline(),
@@ -162,7 +171,7 @@ def test_permutation_results_match_sklearn_nested_permutation_test(use_pandas):
             search,
             features,
             labels,
-            cv=StratifiedKFold(n_splits=3, shuffle=True, random_state=17),
+            cv=RepeatedStratifiedKFold(n_splits=3, n_repeats=n_repeats, random_state=17),
             scoring=metric,
             n_permutations=4,
             random_state=17,
@@ -171,11 +180,15 @@ def test_permutation_results_match_sklearn_nested_permutation_test(use_pandas):
         assert actual["permutation_scores"].shape == (4,)
         np.testing.assert_allclose(actual["permutation_scores"], shuffled)
         assert actual["observed_score"] == pytest.approx(observed)
+        assert actual["observed_score"] == pytest.approx(
+            result["repetition_scores"][metric].mean()
+        )
         assert actual["baseline_mean"] == pytest.approx(shuffled.mean())
         assert actual["pvalue"] == pvalue
 
 
-def test_permutations_preserve_inputs_and_only_fit_original_labels_on_all_data(monkeypatch):
+@pytest.mark.parametrize("n_repeats", [1, 3])
+def test_permutations_preserve_inputs_and_only_fit_original_labels_on_all_data(monkeypatch, n_repeats):
     from neuron_ei.models import train_and_evaluate
     from neuron_ei.models.logistic_regression import build_pipeline
 
@@ -184,7 +197,7 @@ def test_permutations_preserve_inputs_and_only_fit_original_labels_on_all_data(m
     )
     features_before = features.copy()
     labels_before = labels.copy()
-    options = {"cv": (2, 3), "metrics": ("accuracy",), "scoring": "balanced_accuracy"}
+    options = dict(cv=(2, 3), n_repeats=n_repeats, metrics=("accuracy",), scoring="balanced_accuracy")
     param_grid = {"classifier__C": [0.1, 1.0]}
     reference = train_and_evaluate(
         features, labels, build_pipeline(), param_grid, **options
@@ -363,3 +376,194 @@ def test_permutation_test_rejects_undefined_outer_scores(stage):
                 n_permutations=2,
                 random_state=42,
             )
+
+
+def test_feature_sets_and_models_share_outer_folds():
+    from sklearn.metrics import balanced_accuracy_score
+    from neuron_ei.models import knn, logistic_regression, train_and_evaluate
+
+    values, labels = make_classification(
+        n_samples=48, n_features=4, weights=[0.75, 0.25], flip_y=0, random_state=9
+    )
+    X = pd.DataFrame(values, columns=["width", "slope", "peak", "ratio"])
+    X.index = [f"unit-{i}" for i in X.index]
+    y = pd.Series(labels, index=X.index)
+    feature_sets = [list(X.columns), ["width"], ["peak", "width"]]
+    models = [
+        (logistic_regression, {"classifier__C": [0.1, 1.0]}, True),
+        (knn, {"classifier__n_neighbors": [3, 5]}, False),
+    ]
+    expected_splits = list(StratifiedKFold(3, shuffle=True, random_state=42).split(X, y))
+
+    for columns in feature_sets:
+        for model, grid, balance_classes in models:
+            selected = X[columns]
+            result = train_and_evaluate(
+                selected, y, model.build_pipeline(), grid, cv=(2, 3),
+                metrics=("roc_auc", "balanced_accuracy"), balance_classes=balance_classes,
+            )
+            cv_results = result["cv_results"]
+            assert "runtime_whole_s" not in result
+            assert result["runtime_compute_s"] >= result["runtime_fitting_s"] >= 0
+            assert result["final_model"].feature_names_in_.tolist() == columns
+            assert {key for key in cv_results if key.startswith("test_")} == {
+                "test_roc_auc", "test_balanced_accuracy",
+            }
+
+            for fold, (expected_train, expected_test) in enumerate(expected_splits):
+                train = cv_results["indices"]["train"][fold]
+                test = cv_results["indices"]["test"][fold]
+                np.testing.assert_array_equal(train, expected_train)
+                np.testing.assert_array_equal(test, expected_test)
+                fitted = cv_results["estimator"][fold]
+                held_out = selected.iloc[test]
+                predictions = fitted.predict(held_out)
+                assert cv_results["test_balanced_accuracy"][fold] == pytest.approx(
+                    balanced_accuracy_score(y.iloc[test], predictions)
+                )
+
+
+def test_inspection_reads_outer_logistic_coefficients():
+    from neuron_ei.models import logistic_regression, train_and_evaluate
+    from neuron_ei.models.model_inspection import explain_full_model
+
+    values, y = make_classification(n_samples=48, n_features=4, random_state=9)
+    X = pd.DataFrame(values, columns=["width", "slope", "peak", "ratio"])
+    result = train_and_evaluate(
+        X, y, logistic_regression.build_pipeline(), {"classifier__C": [1.0]},
+        cv=(2, 3), balance_classes=True,
+    )
+    cv_results = result["cv_results"]
+    coefficients = explain_full_model(X, cv_results=cv_results, model="logistic_regression")
+
+    assert coefficients.columns.tolist() == list(X.columns)
+    for fold, search in enumerate(cv_results["estimator"], start=1):
+        classifier = search.best_estimator_.named_steps["classifier"]
+        np.testing.assert_allclose(coefficients.loc[fold], classifier.coef_[0])
+
+
+@pytest.mark.parametrize(
+    ("model_name", "grid"),
+    [
+        ("svm", {"classifier__C": [1.0]}),
+        ("knn", {"classifier__n_neighbors": [5]}),
+        ("xgboost", {"classifier__n_estimators": [10]}),
+    ],
+)
+def test_shap_reconstructs_held_out_scores(model_name, grid):
+    pytest.importorskip("shap")
+    from neuron_ei.models import train_and_evaluate
+    from neuron_ei.models.model_inspection import explain_full_model
+
+    values, y = make_classification(n_samples=48, n_features=4, random_state=12)
+    X = pd.DataFrame(
+        values, columns=["width", "slope", "peak", "ratio"],
+        index=[f"unit-{i}" for i in range(len(y))],
+    )
+    model = importlib.import_module(f"neuron_ei.models.{model_name}")
+    result = train_and_evaluate(
+        X, y, model.build_pipeline(), grid, cv=(2, 3), balance_classes=model_name != "knn",
+    )
+    cv_results = result["cv_results"]
+    explanation = explain_full_model(X, cv_results=cv_results, model=model_name)
+
+    assert explanation.values.shape == X.shape
+    assert explanation.values.index.get_level_values("unit_id").is_unique
+    assert explanation.fold_importance.shape == (3, X.shape[1])
+    scores = explanation.values.sum(axis=1) + explanation.base_values
+    for fold, (test, fitted) in enumerate(
+        zip(cv_results["indices"]["test"], cv_results["estimator"]), start=1,
+    ):
+        held_out = X.iloc[test]
+        if model_name == "xgboost":
+            classifier = fitted.best_estimator_.named_steps["classifier"]
+            class_scores = classifier.predict(held_out, output_margin=True)
+        elif model_name == "svm":
+            class_scores = fitted.decision_function(held_out)
+        else:
+            class_scores = fitted.predict_proba(held_out)[:, 1]
+        np.testing.assert_allclose(
+            scores.xs(fold, level="fold").loc[held_out.index],
+            class_scores,
+            rtol=1e-5,
+            atol=1e-5,
+        )
+
+
+def test_repeated_cv_scores_are_means_of_complete_matched_partitions():
+    from neuron_ei.models import logistic_regression, train_and_evaluate
+
+    X, y = make_classification(n_samples=48, n_features=4, random_state=9)
+    options = dict(cv=(2, 3), n_repeats=3, metrics=("roc_auc", "balanced_accuracy"))
+    results = [
+        train_and_evaluate(features, y, logistic_regression.build_pipeline(), {}, **options)
+        for features in (X, X[:, :1])
+    ]
+    first, second = [result["cv_results"] for result in results]
+    for left, right in zip(first["indices"]["test"], second["indices"]["test"], strict=True):
+        np.testing.assert_array_equal(left, right)
+    np.testing.assert_array_equal(first["outer_fold"], np.tile([1, 2, 3], 3))
+    assert not np.array_equal(first["indices"]["test"][0], first["indices"]["test"][3])
+    for repeat, scores in results[0]["repetition_scores"].iterrows():
+        folds = np.flatnonzero(first["repetition"] == repeat)
+        tested = np.concatenate([first["indices"]["test"][i] for i in folds])
+        np.testing.assert_array_equal(np.sort(tested), np.arange(len(y)))
+        for metric in options["metrics"]:
+            assert scores[metric] == pytest.approx(first[f"test_{metric}"][folds].mean())
+
+
+def test_training_resumes_completed_repetitions_after_interruption(monkeypatch, tmp_path):
+    from neuron_ei.models import logistic_regression, training
+
+    X, y = make_classification(n_samples=48, n_features=4, random_state=21)
+    options = dict(cv=(2, 3), n_repeats=3, metrics=("roc_auc", "balanced_accuracy"))
+    expected = training.train_and_evaluate(
+        X, y, logistic_regression.build_pipeline(), {}, **options,
+    )
+    cross_validate = training.cross_validate
+    tested_folds = []
+
+    def interrupt_second_repetition(search, features, labels, *, cv, **kwargs):
+        tested_folds.append(cv[0][1])
+        if len(tested_folds) == 2:
+            raise KeyboardInterrupt
+        return cross_validate(search, features, labels, cv=cv, **kwargs)
+
+    monkeypatch.setattr(training, "cross_validate", interrupt_second_repetition)
+    checkpoint_options = {**options, "checkpoint_dir": tmp_path}
+
+    def train():
+        return training.train_and_evaluate(
+            X, y, logistic_regression.build_pipeline(), {}, **checkpoint_options,
+        )
+
+    with pytest.raises(KeyboardInterrupt):
+        train()
+    resumed = train()
+
+    expected_test_folds = expected["cv_results"]["indices"]["test"]
+    for actual, fold in zip(tested_folds, (0, 3, 3, 6), strict=True):
+        np.testing.assert_array_equal(actual, expected_test_folds[fold])
+    pd.testing.assert_frame_equal(resumed["repetition_scores"], expected["repetition_scores"])
+    assert len(resumed["cv_results"]["estimator"]) == 9
+    np.testing.assert_array_equal(
+        resumed["final_model"].predict(X), expected["final_model"].predict(X),
+    )
+
+    def unexpected_fit(*args, **kwargs):
+        pytest.fail("A completed checkpoint should not rerun a repetition or the final fit")
+
+    monkeypatch.setattr(training, "cross_validate", unexpected_fit)
+    monkeypatch.setattr(training.GridSearchCV, "fit", unexpected_fit)
+    reloaded = train()
+    pd.testing.assert_frame_equal(reloaded["repetition_scores"], resumed["repetition_scores"])
+    assert reloaded["runtime_fitting_s"] == resumed["runtime_fitting_s"]
+    assert reloaded["runtime_compute_s"] == resumed["runtime_compute_s"]
+    assert resumed["runtime_compute_s"] >= resumed["runtime_fitting_s"] > 0
+
+
+def test_recorded_compute_time_counts_overlapping_jobs_once():
+    from neuron_ei.models.training import _recorded_compute_time
+
+    intervals = [(30, 31), (1, 5), (2, 8), (4, 6), (10, 11)]
+    assert _recorded_compute_time(intervals) == 9

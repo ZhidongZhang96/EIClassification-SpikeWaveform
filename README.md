@@ -55,6 +55,14 @@ build_proceed_dataset("R1")
 dataset = load_proceed_dataset("R1")
 ```
 
-The builder saves the prepared artifact for reuse by the feature and model
-notebooks. See [README.md](src/neuron_ei/data/README.md#build-and-load-prepared-waveforms)
-for available dataset IDs and rebuild instructions.
+A proceed data directory should have:
+- infos.csv (meaningful header, for 1D arrays): regions, labels, SNR
+- features.csv (meaningful header, for 1D arrays): provided properties (e.g., spike widths)
+- ***.csv (meaningless header, for numerical 2D array): waveforms, ISI, etc.
+
+> put `fs_hz` in documents, including the original one and proceeded one.
+
+
+## Todos
+- [ ] compute Shapley values for feature set sweep.
+- [ ] 
