@@ -1,101 +1,23 @@
-"""Load the source CellExplorer MAT collection at the raw-data stage.
+"""Load the CellExplorer ground-truth collection from its source MAT files.
 
-``load_raw_cellexplorer`` returns a dictionary aligned along the neuron axis:
-
-* ``labels``, ``regions``, ``session``, ``UID``, ``UID_session``, ``animal``,
-  ``species``, ``genetic_line``: metadata arrays of shape ``(n_neurons,)``.
-  Labels retain the original ground-truth names; missing text is "Unknown".
-* ``originalWF``, ``filteredWF``, ``time_ms``: object arrays of shape
-  ``(n_neurons,)``. Each entry is a one-dimensional vector. They map to
-  ``waveforms.raw``, ``waveforms.filt`` and ``waveforms.time`` respectively.
-  Amplitudes are in microvolts and time is in milliseconds. Vector lengths
-  vary across neurons, so these are not dense waveform matrices.
-* ``fs_hz``: one stored-waveform grid frequency per neuron, derived from
-  ``time_ms``; this need not equal the original acquisition frequency.
-* ``troughToPeak``, ``troughtoPeakDerivative``, ``ab_ratio``, ``peakVoltage``,
-  ``polarity``: source waveform metrics of shape ``(n_neurons,)``. The two
-  latency metrics use milliseconds and ``peakVoltage`` uses microvolts.
-* ``spike_times_s``: object array ``(n_neurons,)`` containing each source spike
-  train in seconds. Missing trains are np.nan; a provided zero-event train
-  remains an empty vector. ``has_spike_times`` is the corresponding boolean
-  availability array. Stored summary metrics can exist without spike trains.
-* Timing metrics retain their source names as numeric ``(n_neurons,)`` arrays:
-  ``spikeCount``, ``refractoryPeriodViolation``, ``thetaModulationIndex``,
-  ``population_modIndex``, and all ``firingRate*``, ``cv2*``, ``burstIndex*`` and
-  ``acg_*`` fields, including state-specific variants. Unavailable values are
-  np.nan. Firing rates use Hz, ACG time constants/refractory latency use ms,
-  and ``refractoryPeriodViolation`` uses per mille; other statistics retain
-  their source definitions, including dimensionless variability/burst ratios.
-* ``acg`` and ``isi``: dictionaries preserving every source histogram field.
-  Each field is an object array ``(n_neurons,)`` of bin-value vectors, with
-  np.nan for missing entries. Counts, rates and source-normalized variants
-  retain their original scales and bin order.
-* ``histogram_metadata[session]``: session-level ``acg``/``isi`` metadata copied
-  from ``general.acgs``/``general.isis`` where provided, preserving the source
-  bin coordinates and units. This dictionary is keyed by session, not neuron.
-
-Raw refers to this project's loading stage: the source already supplies mean
-waveforms and an upstream-filtered mean. Loading preserves their amplitudes,
-time grids and metric values; resampling and normalization belong downstream.
-Record selection follows ``read_cellexplorer_overview`` (Juxta excluded and
-the known YMV01 duplicate removed). ``UID_session`` retains the zero-based
-position in the source session, while the dictionary's row axis is contiguous.
+The source supplies mean waveforms and upstream-filtered means on per-neuron
+time grids. The raw loader preserves those grids, amplitudes, and stored
+metrics. It excludes Juxta records and the known YMV01 duplicate.
 """
+
+from pathlib import Path
+
+import h5py
 import numpy as np
 import pandas as pd
-from pathlib import Path
-import h5py
 from scipy.io import loadmat
 
 from . import RAW_DATA_ROOT
 
-RAW_DATA_DIR = RAW_DATA_ROOT / 'Rodent' / 'CellExplorer'
-
+RAW_DATA_DIR = RAW_DATA_ROOT / "Rodent" / "CellExplorer"
 GT_PATH = RAW_DATA_DIR / "groundTruth_cell_list.mat"
-
-GT_LABELS = ['PV', 'PVVGAT', 'VGAT', 'Pyramidal', 'Axo_Axonic', 'SST', 'VIP', 'Unknown']
-
-def read_cellexplorer_overview(gt_path: Path = GT_PATH):
-    """Read usable ground-truth records with normalized missing metadata.
-
-    Args:
-        gt_path: Path to the source ground-truth overview MAT file.
-
-    Returns:
-        Overview DataFrame with missing text set to "Unknown" and missing
-        numerical values set to np.nan.
-    """
-    gt = read_cellexplorer_mat(gt_path, 'gt')
-    overview = pd.DataFrame({
-        "session": gt["menu_name"],
-        "UID": np.asarray(gt["menu_UID"]),
-        "ground_truth": gt["menu_groundTruth"],
-        "animal": gt["menu_animals"],
-        "species": gt["menu_species"],
-        "brain_region": gt["menu_brainRegion"],
-        "genetic_line": gt["menu_geneticLine"],
-    })
-    # Normalize the missing value
-    # UID is numerical; the remaining source metadata columns contain text.
-    for column in overview:
-        missing_value = np.nan if column == "UID" else "Unknown"
-        overview[column] = overview[column].map(
-            lambda value: missing_value
-            if isinstance(value, np.ndarray) and value.size == 0
-            else value
-        ).replace(["", "Unknown"], missing_value).replace(["NOT", "Unknown"], missing_value).fillna(missing_value)
-    # Preserve integer identifiers when complete; missing UIDs require floats.
-    overview["UID"] = overview["UID"].astype(
-        int if overview["UID"].notna().all() else float
-    )
-    overview["UID_session"] = overview.groupby("session", sort=False).cumcount()
-
-    # Remove the unusable session
-    mask_hc_1 = overview['ground_truth'] == 'Juxta'     # hc-1 dataset
-    mask_repeated = (overview['animal'] == 'YMV01') & (overview['UID_session'] == 1)    # repeated session
-    overview = overview.drop(overview.index[mask_hc_1 | mask_repeated])
-
-    return overview
+LABELS = ["PV", "PVVGAT", "VGAT", "Pyramidal", "Axo_Axonic", "SST", "VIP", "Unknown"]
+GT_LABELS = LABELS
 
 
 def load_raw_cellexplorer(raw_data_dir: Path = RAW_DATA_DIR) -> dict:
@@ -105,33 +27,68 @@ def load_raw_cellexplorer(raw_data_dir: Path = RAW_DATA_DIR) -> dict:
         raw_data_dir: Directory containing the overview and session MAT files.
 
     Returns:
-        Dictionary with metadata, waveforms, spike trains, timing metrics and
-        ACG/ISI data in retained overview order. Histogram metadata is grouped
-        separately by session. See the module docstring for keys and units.
+        Dictionary in retained overview order. Per-neuron arrays have shape
+        (n_neurons,). Vector entries can vary in length.
+
+        - `labels` (str array): Original ground-truth labels.
+        - `regions` (str array): Source brain-region names.
+        - `session` (str array): Source recording session names.
+        - `UID` (int or float array): Source unit IDs, with NaN if missing.
+        - `UID_session` (int array): Zero-based positions in the source session.
+        - `animal` (str array): Source animal identifiers.
+        - `species` (str array): Source species names.
+        - `genetic_line` (str array): Source genetic line names.
+        - `fs_hz` (float array): Stored waveform sampling rates in Hz, derived
+          from `time_ms`.
+        - `spike_times_s` (object array): One source spike train per neuron in
+          seconds. Missing trains are NaN. Supplied zero-event trains are
+          empty vectors.
+        - `has_spike_times` (bool array): Availability of a source spike train.
+        - `acg` (dict): Source autocorrelogram fields, each an object array of
+          bin-value vectors in source order and units, with NaN where missing.
+        - `isi` (dict): Source interspike interval histogram fields, stored in
+          the same form as `acg`.
+        - `histogram_metadata` (dict): Metadata keyed by source session. Each
+          session has the following entries, preserving source bin coordinates
+          and units where provided.
+
+            - `acg` (dict): Source `general.acgs` metadata.
+            - `isi` (dict): Source `general.isis` metadata.
+
+        - `originalWF` (object array): Mean vectors from `waveforms.raw` in µV.
+        - `filteredWF` (object array): Mean vectors from `waveforms.filt` in µV.
+        - `time_ms` (object array): Sample time vectors from `waveforms.time`
+          in ms.
+        - `troughToPeak` (float array): Source trough-to-peak latency in ms.
+        - `troughtoPeakDerivative` (float array): Source derivative-based
+          trough-to-peak latency in ms.
+        - `ab_ratio` (float array): Source waveform amplitude ratio.
+        - `peakVoltage` (float array): Source peak voltage in µV.
+        - `polarity` (float array): Source waveform polarity.
+        - `spikeCount` (float array, if supplied): Source spike count.
+        - `refractoryPeriodViolation` (float array, if supplied): Source
+          refractory-period violation rate in per mille.
+        - `thetaModulationIndex` (float array, if supplied): Source theta
+          modulation index.
+        - `population_modIndex` (float array, if supplied): Source population
+          modulation index.
+        - `firingRate*` (float arrays, if supplied): Firing rates in Hz.
+        - `cv2*` (float arrays, if supplied): Dimensionless interval variability.
+        - `burstIndex*` (float arrays, if supplied): Source burst statistics.
+        - `acg_*` (float arrays, if supplied): Source autocorrelogram metrics,
+          with time constants and refractory latency in ms.
+
+        Missing text metadata is "Unknown". Timing fields retain their source
+        names, including state-specific variants, with NaN where unavailable.
+        Stored timing metrics can be available even when spike trains are missing.
 
     Raises:
         ValueError: Overview UIDs disagree with their source positions, or a
             waveform does not match its time vector of at least two samples.
     """
     raw_data_dir = Path(raw_data_dir)
-    overview = read_cellexplorer_overview(
-        raw_data_dir / "groundTruth_cell_list.mat"
-    ).reset_index(drop=True)
+    overview = read_cellexplorer_overview(raw_data_dir / GT_PATH.name).reset_index(drop=True)
     n_neurons = len(overview)
-    dataset = {
-        "labels": overview["ground_truth"].to_numpy(),
-        "regions": overview["brain_region"].to_numpy(),
-        **{
-            key: overview[key].to_numpy()
-            for key in ("session", "UID", "UID_session", "animal", "species", "genetic_line")
-        },
-        "fs_hz": np.empty(n_neurons, dtype=float),
-        "spike_times_s": np.full(n_neurons, np.nan, dtype=object),
-        "has_spike_times": np.zeros(n_neurons, dtype=bool),
-        "acg": {},
-        "isi": {},
-        "histogram_metadata": {},
-    }
     waveform_fields = {"originalWF": "raw", "filteredWF": "filt", "time_ms": "time"}
     waveform_metrics = (
         "troughToPeak", "troughtoPeakDerivative", "ab_ratio", "peakVoltage", "polarity"
@@ -140,10 +97,26 @@ def load_raw_cellexplorer(raw_data_dir: Path = RAW_DATA_DIR) -> dict:
         "spikeCount", "refractoryPeriodViolation", "thetaModulationIndex", "population_modIndex"
     }
     timing_prefixes = ("firingRate", "cv2", "burstIndex", "acg_")
-    for key in waveform_fields:
-        dataset[key] = np.empty(n_neurons, dtype=object)
-    for key in waveform_metrics:
-        dataset[key] = np.empty(n_neurons, dtype=float)
+
+    dataset = {
+        # Unit metadata and waveform sampling rates.
+        "labels": overview["ground_truth"].to_numpy(),
+        "regions": overview["brain_region"].to_numpy(),
+        **{
+            key: overview[key].to_numpy()
+            for key in ("session", "UID", "UID_session", "animal", "species", "genetic_line")
+        },
+        "fs_hz": np.empty(n_neurons, dtype=float),
+        # Spike trains and source histograms.
+        "spike_times_s": np.full(n_neurons, np.nan, dtype=object),
+        "has_spike_times": np.zeros(n_neurons, dtype=bool),
+        "acg": {},
+        "isi": {},
+        "histogram_metadata": {},
+        # Source waveform vectors and metrics.
+        **{key: np.empty(n_neurons, dtype=object) for key in waveform_fields},
+        **{key: np.empty(n_neurons, dtype=float) for key in waveform_metrics},
+    }
 
     # Read each source session once, releasing its other data after selection.
     for session, records in overview.groupby("session", sort=False):
@@ -152,7 +125,9 @@ def load_raw_cellexplorer(raw_data_dir: Path = RAW_DATA_DIR) -> dict:
         )
         source_uids = np.atleast_1d(metrics["UID"])
         source_indices = records["UID_session"].to_numpy(dtype=int)
-        if not np.array_equal(source_uids[source_indices], records["UID"].to_numpy(), equal_nan=True):
+        if not np.array_equal(
+            source_uids[source_indices], records["UID"].to_numpy(), equal_nan=True
+        ):
             raise ValueError(f"Overview UID mismatch in session {session}.")
 
         for row_index, source_index in zip(records.index, source_indices):
@@ -163,10 +138,14 @@ def load_raw_cellexplorer(raw_data_dir: Path = RAW_DATA_DIR) -> dict:
                 dataset[key][row_index] = np.asarray(vector).ravel()
 
             time_ms = dataset["time_ms"][row_index]
-            if (time_ms.size < 2
-                    or dataset["originalWF"][row_index].shape != time_ms.shape
-                    or dataset["filteredWF"][row_index].shape != time_ms.shape):
-                raise ValueError(f"Waveform/time mismatch in {session}, position {source_index}.")
+            if (
+                time_ms.size < 2
+                or dataset["originalWF"][row_index].shape != time_ms.shape
+                or dataset["filteredWF"][row_index].shape != time_ms.shape
+            ):
+                raise ValueError(
+                    f"Waveform/time mismatch in {session}, position {source_index}."
+                )
             dataset["fs_hz"][row_index] = 1000 / np.median(np.diff(time_ms))
 
             if "spikes" in metrics and "times" in metrics["spikes"]:
@@ -196,10 +175,74 @@ def load_raw_cellexplorer(raw_data_dir: Path = RAW_DATA_DIR) -> dict:
 
         general = metrics.get("general", {})
         dataset["histogram_metadata"][session] = {
-            "acg": general.get("acgs", {}), "isi": general.get("isis", {})
+            "acg": general.get("acgs", {}),
+            "isi": general.get("isis", {}),
         }
 
     return dataset
+
+
+# Raw-source settings. The prepared builder expects a shared waveform grid and
+# a binary label pair, while this collection varies by neuron and is multiclass.
+SETTINGS = {
+    "loader": load_raw_cellexplorer,
+    "data_source": RAW_DATA_DIR,
+    "waveform_key": "filteredWF",
+    "labels": LABELS,
+}
+
+
+def read_cellexplorer_overview(gt_path: Path = GT_PATH) -> pd.DataFrame:
+    """Read usable ground-truth records with normalized missing metadata.
+
+    Args:
+        gt_path: Path to the source ground-truth overview MAT file.
+
+    Returns:
+        DataFrame in source overview order with these columns.
+
+        - `session` (str): Source recording session name.
+        - `UID` (int or float): Source unit ID, with NaN if missing.
+        - `ground_truth` (str): Original ground-truth label.
+        - `animal` (str): Source animal identifier.
+        - `species` (str): Source species name.
+        - `brain_region` (str): Source brain-region name.
+        - `genetic_line` (str): Source genetic line name.
+        - `UID_session` (int): Zero-based record position in its source
+          session, assigned before excluding Juxta and the YMV01 duplicate.
+
+        Missing text is "Unknown".
+    """
+    gt = read_cellexplorer_mat(gt_path, "gt")
+    overview = pd.DataFrame({
+        "session": gt["menu_name"],
+        "UID": np.asarray(gt["menu_UID"]),
+        "ground_truth": gt["menu_groundTruth"],
+        "animal": gt["menu_animals"],
+        "species": gt["menu_species"],
+        "brain_region": gt["menu_brainRegion"],
+        "genetic_line": gt["menu_geneticLine"],
+    })
+    # UID is numeric. Other source metadata columns contain text.
+    for column in overview:
+        missing_value = np.nan if column == "UID" else "Unknown"
+        values = overview[column].map(
+            lambda value: missing_value
+            if isinstance(value, np.ndarray) and value.size == 0
+            else value
+        )
+        overview[column] = values.replace(["", "NOT", "Unknown"], missing_value).fillna(
+            missing_value
+        )
+    # Preserve integer identifiers when complete; missing UIDs require floats.
+    overview["UID"] = overview["UID"].astype(
+        int if overview["UID"].notna().all() else float
+    )
+    overview["UID_session"] = overview.groupby("session", sort=False).cumcount()
+
+    juxta = overview["ground_truth"].eq("Juxta")
+    duplicate = overview["animal"].eq("YMV01") & overview["UID_session"].eq(1)
+    return overview.drop(overview.index[juxta | duplicate])
 
 
 def read_cellexplorer_mat(path: Path, variable: str) -> dict:
@@ -210,7 +253,8 @@ def read_cellexplorer_mat(path: Path, variable: str) -> dict:
         variable: Top-level struct name: "gt" or "cell_metrics".
 
     Returns:
-        Nested dictionaries with arrays and strings; singleton axes are squeezed.
+        Source struct fields as nested dictionaries, arrays, and strings.
+        Singleton axes are squeezed.
     """
     if not h5py.is_hdf5(path):
         return loadmat(path, variable_names=[variable], simplify_cells=True)[variable]
@@ -232,5 +276,3 @@ def read_cellexplorer_mat(path: Path, variable: str) -> dict:
 
     with h5py.File(path, "r") as file:
         return decode(file[variable])
-
-    
