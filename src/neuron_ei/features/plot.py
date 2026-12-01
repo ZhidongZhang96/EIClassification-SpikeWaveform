@@ -8,9 +8,12 @@ import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.colors import ListedColormap
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from scipy.stats import linregress
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from neuron_ei.features.analysis import FeatureAssociations
 
 
@@ -207,4 +210,153 @@ def plot_mi_vs_spearman(result: FeatureAssociations, dataset_name = None) -> tup
             ha="left",
             va="top"
         )
+    return fig, ax
+
+
+def plot_single_feature_scores(
+    fold_scores: pd.DataFrame,
+    *,
+    metric: Literal["roc_auc", "balanced_accuracy"],
+    dataset_name: str,
+    null_scores: pd.DataFrame | None = None,
+) -> tuple[Figure, Axes]:
+    """Plot mean single-feature scores with horizontal sample SD bars.
+
+    Gray dots mark permutation means. Gray bands span the central 95% of
+    the permutation distribution.
+
+    Args:
+        fold_scores: DataFrame containing one row per feature set, model,
+            and repetition or outer fold. Columns are:
+
+            - `feature_set` (str): Predictor name for a one-feature set.
+            - `n_features` (int): Number of predictors used in the fit.
+            - `model` (str): Model identifier.
+            - `repetition` (int): One-based repetition, for repeated CV.
+            - `outer_fold` (int): One-based fold, for fold-level tables.
+            - `roc_auc` (float): Held-out ROC AUC, in [0, 1].
+            - `balanced_accuracy` (float): Held-out balanced accuracy, in [0, 1].
+
+            Only the selected metric is required. With a repetition column,
+            fold scores are averaged within each repetition before plotting.
+            A legacy single-run table summarizes variation across outer folds.
+        metric: Held-out score to plot.
+        dataset_name: Dataset label for the figure title.
+        null_scores: Optional table of mean outer-CV scores for individual
+            permutations. The gray bands span the 2.5th to 97.5th percentiles.
+
+            - `feature_set` (str): Single predictor name.
+            - `model` (str): Model identifier.
+            - `<metric>` (float): Permuted-label score for the selected metric.
+
+    Returns:
+        The Matplotlib figure and axes.
+
+    Raises:
+        ValueError: If the table contains no one-feature results.
+    """
+    metric_labels = {
+        "roc_auc": "Held-out ROC AUC",
+        "balanced_accuracy": "Held-out balanced accuracy",
+    }
+    feature_labels = {
+        "duration_ms": "Duration",
+        "width_ms": "Width",
+        "rep_time_ms": "Repolarization time",
+        "peak_trough_ratio": "Peak-to-trough ratio",
+        "amplitude": "Amplitude",
+        "end_slope": "End slope",
+    }
+    model_styles = {
+        "logistic_regression": ("Logistic regression", "#0072B2"),
+        "svm": ("SVM", "#E69F00"),
+        "knn": ("KNN (unweighted)", "#009E73"),
+        "xgboost": ("XGBoost", "#D55E00"),
+    }
+    single = fold_scores.loc[fold_scores["n_features"].eq(1)]
+    if single.empty:
+        raise ValueError("At least one single-feature result is required.")
+
+    repeated = "repetition" in single
+    observation = "repetition" if repeated else "outer_fold"
+    if repeated:
+        single = single.groupby(
+            ["feature_set", "model", observation], as_index=False, sort=False
+        )[metric].mean()
+    features = single["feature_set"].unique()
+    feature_positions = {feature: position for position, feature in enumerate(features)}
+    by_model = {name: rows for name, rows in single.groupby("model", sort=False)}
+    model_order = {model: index for index, model in enumerate(model_styles)}
+    models = sorted(by_model, key=lambda model: model_order.get(model, len(model_order)))
+    offsets = np.linspace(-0.28, 0.28, len(models)) if len(models) > 1 else [0.0]
+    fig, ax = plt.subplots(
+        figsize=(9.6, max(3.7, 0.54 * len(features) + 1.3)), layout="constrained",
+    )
+    lower_limit = min(0.5, single[metric].min())
+    if null_scores is not None:
+        null_stats = null_scores.groupby(["model", "feature_set"])[metric].agg(
+            mean="mean",
+            lower=lambda scores: scores.quantile(0.025),
+            upper=lambda scores: scores.quantile(0.975),
+        )
+        lower_limit = min(lower_limit, null_stats["lower"].min())
+        null_band_color = "0.78"
+        null_band_width = 5
+        null_marker = dict(marker="o", markersize=3,
+                           markerfacecolor="0.35", markeredgecolor="0.35")
+    model_handles = []
+    for model_index, (model, offset) in enumerate(zip(models, offsets, strict=True)):
+        label, color = model_styles.get(model, (model, f"C{model_index % 10}"))
+        scores = by_model[model].groupby("feature_set", sort=False)[metric]
+        means = scores.mean()
+        positions = means.index.map(feature_positions) + offset
+        if null_scores is not None:
+            baseline = null_stats.loc[model].loc[means.index]
+            ax.hlines(
+                positions, baseline["lower"], baseline["upper"],
+                colors=null_band_color, linewidths=null_band_width, zorder=2,
+            )
+            ax.plot(baseline["mean"], positions, linestyle="none", zorder=2.5, **null_marker)
+        ax.errorbar(
+            means, positions, xerr=scores.std(),
+            fmt="D", linestyle="none", color=color, markersize=5,
+            markeredgecolor="#202020", markeredgewidth=0.7,
+            capsize=3, elinewidth=1.3, zorder=3,
+        )
+        model_handles.append(Line2D(
+            [], [], marker="o", linestyle="none", color=color, markersize=6, label=label,
+        ))
+
+    chance = ax.axvline(0.5, color="0.50", linestyle="--", linewidth=1, label="Chance (0.5)")
+    first_tick = np.floor(10 * lower_limit) / 10
+    ax.set_xticks(np.arange(first_tick, 1.01, 0.1))
+    ax.set_xlim(first_tick - 0.035, 1.035)
+    ax.set_yticks(
+        list(feature_positions.values()),
+        [feature_labels.get(feature, feature) for feature in features],
+    )
+    ax.set_ylim(len(features) - 0.48, -0.52)
+    ax.set_xlabel(metric_labels[metric])
+    ax.set_title(f"{dataset_name} single-feature discrimination", loc="left", pad=9)
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", color="0.92", linewidth=0.7)
+
+    count = single[observation].nunique()
+    unit = "repetitions" if repeated else "folds"
+    marks = [
+        Line2D([], [], color="none", label=" "),
+        Line2D([], [], marker="D", color="0.35", markersize=5,
+               label=f"Mean ± 1 SD\n({count} {unit})"),
+        chance,
+    ]
+    if null_scores is not None:
+        marks.insert(-1, Line2D(
+            [], [], color=null_band_color, linewidth=null_band_width,
+            label="Permutation mean\n(central 95% range)", **null_marker,
+        ))
+    ax.legend(
+        handles=[*model_handles, *marks],
+        loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0,
+        frameon=False, labelspacing=0.72,
+    )
     return fig, ax
