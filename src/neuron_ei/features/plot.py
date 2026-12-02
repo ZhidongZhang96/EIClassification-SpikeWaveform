@@ -17,6 +17,26 @@ if TYPE_CHECKING:
     from neuron_ei.features.analysis import FeatureAssociations
 
 
+_METRIC_LABELS = {
+    "roc_auc": "ROC AUC",
+    "balanced_accuracy": "balanced accuracy",
+}
+_FEATURE_LABELS = {
+    "duration_ms": "Duration",
+    "width_ms": "Width",
+    "rep_time_ms": "Repolarization time",
+    "peak_trough_ratio": "Peak-to-trough ratio",
+    "amplitude": "Amplitude",
+    "end_slope": "End slope",
+}
+_MODEL_STYLES = {
+    "logistic_regression": ("Logistic regression", "#0072B2"),
+    "svm": ("SVM", "#E69F00"),
+    "knn": ("KNN (unweighted)", "#009E73"),
+    "xgboost": ("XGBoost", "#D55E00"),
+}
+
+
 def plot_wf_feat_distri(features_df, labels,
                         *,
                         cell_colors = {"PTN": "#D55E00", "INT": "#0072B2"}
@@ -255,24 +275,6 @@ def plot_single_feature_scores(
     Raises:
         ValueError: If the table contains no one-feature results.
     """
-    metric_labels = {
-        "roc_auc": "Held-out ROC AUC",
-        "balanced_accuracy": "Held-out balanced accuracy",
-    }
-    feature_labels = {
-        "duration_ms": "Duration",
-        "width_ms": "Width",
-        "rep_time_ms": "Repolarization time",
-        "peak_trough_ratio": "Peak-to-trough ratio",
-        "amplitude": "Amplitude",
-        "end_slope": "End slope",
-    }
-    model_styles = {
-        "logistic_regression": ("Logistic regression", "#0072B2"),
-        "svm": ("SVM", "#E69F00"),
-        "knn": ("KNN (unweighted)", "#009E73"),
-        "xgboost": ("XGBoost", "#D55E00"),
-    }
     single = fold_scores.loc[fold_scores["n_features"].eq(1)]
     if single.empty:
         raise ValueError("At least one single-feature result is required.")
@@ -286,7 +288,7 @@ def plot_single_feature_scores(
     features = single["feature_set"].unique()
     feature_positions = {feature: position for position, feature in enumerate(features)}
     by_model = {name: rows for name, rows in single.groupby("model", sort=False)}
-    model_order = {model: index for index, model in enumerate(model_styles)}
+    model_order = {model: index for index, model in enumerate(_MODEL_STYLES)}
     models = sorted(by_model, key=lambda model: model_order.get(model, len(model_order)))
     offsets = np.linspace(-0.28, 0.28, len(models)) if len(models) > 1 else [0.0]
     fig, ax = plt.subplots(
@@ -306,7 +308,7 @@ def plot_single_feature_scores(
                            markerfacecolor="0.35", markeredgecolor="0.35")
     model_handles = []
     for model_index, (model, offset) in enumerate(zip(models, offsets, strict=True)):
-        label, color = model_styles.get(model, (model, f"C{model_index % 10}"))
+        label, color = _MODEL_STYLES.get(model, (model, f"C{model_index % 10}"))
         scores = by_model[model].groupby("feature_set", sort=False)[metric]
         means = scores.mean()
         positions = means.index.map(feature_positions) + offset
@@ -333,10 +335,10 @@ def plot_single_feature_scores(
     ax.set_xlim(first_tick - 0.035, 1.035)
     ax.set_yticks(
         list(feature_positions.values()),
-        [feature_labels.get(feature, feature) for feature in features],
+        [_FEATURE_LABELS.get(feature, feature) for feature in features],
     )
     ax.set_ylim(len(features) - 0.48, -0.52)
-    ax.set_xlabel(metric_labels[metric])
+    ax.set_xlabel(f"Held-out {_METRIC_LABELS[metric]}")
     ax.set_title(f"{dataset_name} single-feature discrimination", loc="left", pad=9)
     ax.set_axisbelow(True)
     ax.grid(axis="y", color="0.92", linewidth=0.7)
@@ -360,3 +362,128 @@ def plot_single_feature_scores(
         frameon=False, labelspacing=0.72,
     )
     return fig, ax
+
+
+def plot_feature_sweep_shapley(
+    shapley_values: pd.DataFrame,
+    *,
+    metric: Literal["roc_auc", "balanced_accuracy"],
+    dataset_name: str,
+) -> tuple[Figure, Axes]:
+    """Plot signed Shapley values from a feature-set performance sweep.
+
+    Args:
+        shapley_values: DataFrame with one row per feature, model, and metric.
+
+            - `feature` (str): Predictor name.
+            - `model` (str): Model identifier.
+            - `metric` (str): Held-out score used to compute the value.
+            - `shapley_value` (float): Signed contribution in score units.
+        metric: Held-out score to plot.
+        dataset_name: Dataset label for the figure title.
+
+    Returns:
+        The Matplotlib figure and axes.
+
+    Raises:
+        ValueError: If the table has no results for the selected metric.
+    """
+    scores = shapley_values.loc[shapley_values["metric"].eq(metric)]
+    if scores.empty:
+        raise ValueError(f"No Shapley values for {metric}.")
+
+    feature_order = {feature: index for index, feature in enumerate(_FEATURE_LABELS)}
+    features = sorted(scores["feature"].unique(), key=lambda name: feature_order.get(name, len(feature_order)))
+    feature_positions = {feature: position for position, feature in enumerate(features)}
+    by_model = {name: rows for name, rows in scores.groupby("model", sort=False)}
+    model_order = {model: index for index, model in enumerate(_MODEL_STYLES)}
+    models = sorted(by_model, key=lambda name: model_order.get(name, len(model_order)))
+    bar_spacing = 0.76 / len(models)
+
+    fig, ax = plt.subplots(
+        figsize=(9.6, max(3.7, 0.54 * len(features) + 1.3)), layout="constrained",
+    )
+    for model_index, model in enumerate(models):
+        label, color = _MODEL_STYLES.get(model, (model, f"C{model_index % 10}"))
+        offset = (model_index - (len(models) - 1) / 2) * bar_spacing
+        rows = by_model[model]
+        positions = rows["feature"].map(feature_positions) + offset
+        ax.barh(positions, rows["shapley_value"], height=0.9 * bar_spacing, color=color, label=label)
+
+    ax.axvline(0, color="0.50", linestyle="--", linewidth=1)
+    ax.use_sticky_edges = False
+    ax.margins(x=0.07)
+    ax.set_yticks(
+        list(feature_positions.values()),
+        [_FEATURE_LABELS.get(feature, feature) for feature in features],
+    )
+    ax.set_ylim(len(features) - 0.48, -0.52)
+    ax.set_xlabel(f"Shapley value ({_METRIC_LABELS[metric]})")
+    ax.set_title(f"{dataset_name} feature-set sweep", loc="left", pad=9)
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", color="0.92", linewidth=0.7)
+    ax.legend(
+        loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0,
+        frameon=False, labelspacing=0.72,
+    )
+    return fig, ax
+
+
+def plot_feature_subset_performance(scores: pd.DataFrame, *, dataset_name: str) -> Figure:
+    """Plot subset membership and mean held-out scores on a fixed colour scale.
+
+    Args:
+        scores: Sweep summary with one row per feature set and model.
+
+            - `feature_set` (str): Feature-set identifier.
+            - `subset` (frozenset[str]): Predictors included in the set.
+            - `model` (str): Model identifier.
+            - `roc_auc_mean` (float): Mean held-out ROC AUC, in [0, 1].
+            - `balanced_accuracy_mean` (float): Mean held-out balanced accuracy, in [0, 1].
+        dataset_name: Cohort label for the figure title.
+
+    Returns:
+        Figure with two score heatmaps sharing the range 0.4 to 1.0.
+    """
+    membership = scores.drop_duplicates("feature_set").set_index("feature_set")["subset"]
+    present = set().union(*membership)
+    features = [f for f in _FEATURE_LABELS if f in present] + sorted(present.difference(_FEATURE_LABELS))
+    feature_index = {feature: i for i, feature in enumerate(features)}
+    columns = sorted(membership.index, key=lambda name: (
+        len(membership[name]), sorted(feature_index[f] for f in membership[name]), name,
+    ))
+    sizes = np.array([len(membership[name]) for name in columns])
+    model_names = scores["model"].unique()
+    models = [m for m in _MODEL_STYLES if m in model_names] + sorted(set(model_names).difference(_MODEL_STYLES))
+
+    fig = plt.figure(figsize=(13, 5.75), layout="constrained")
+    grid = fig.add_gridspec(3, 2, height_ratios=[len(features), len(models), len(models)],
+                            width_ratios=[50, 1], wspace=0.02)
+    axes = [fig.add_subplot(grid[i, 0]) for i in range(3)]
+    membership_ax = axes[0]
+    rows, cols = np.where([[f in membership[name] for name in columns] for f in features])
+    membership_ax.scatter(cols, rows, color="#344353", s=12)
+    membership_ax.set_yticks(range(len(features)), [_FEATURE_LABELS.get(f, f) for f in features])
+    membership_ax.set_ylim(len(features) - 0.5, -0.5)
+    counts = np.unique(sizes)
+    membership_ax.set_xticks([np.flatnonzero(sizes == k).mean() for k in counts], counts)
+    membership_ax.xaxis.tick_top()
+    membership_ax.set_title(f"{dataset_name} feature subsets grouped by number of features", loc="left")
+
+    for ax, metric in zip(axes[1:], _METRIC_LABELS, strict=True):
+        matrix = scores.pivot(index="model", columns="feature_set", values=f"{metric}_mean")
+        image = ax.imshow(matrix.loc[models, columns], cmap="viridis", vmin=0.4, vmax=1.0,
+                          aspect="auto", interpolation="nearest")
+        ax.set_yticks(range(len(models)), [_MODEL_STYLES.get(m, (m,))[0] for m in models])
+        ax.set_xticks([])
+        ax.set_title(_METRIC_LABELS[metric][0].upper() + _METRIC_LABELS[metric][1:], loc="left", pad=3)
+
+    for ax in axes:
+        ax.set_xlim(-0.5, len(columns) - 0.5)
+        ax.tick_params(length=0)
+        ax.spines[:].set_visible(False)
+        for boundary in np.flatnonzero(np.diff(sizes)) + 0.5:
+            ax.axvline(boundary, color="0.75" if ax is membership_ax else "white", linewidth=1)
+    fig.colorbar(image, cax=fig.add_subplot(grid[1:, 1]), ticks=np.linspace(0.4, 1, 7),
+                 label="Mean held-out score")
+    return fig
