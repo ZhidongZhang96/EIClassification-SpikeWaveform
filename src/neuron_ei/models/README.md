@@ -119,24 +119,29 @@ From the repository root, run the focused checks with
 
 ## Waveform feature-set comparison
 
-Open [feature_importance.ipynb](../../notebooks/feature_importance.ipynb) in the
+Open [feature_model_analysis.ipynb](../../notebooks/feature_model_analysis.ipynb) in the
 `ei-classification` environment and choose `R1` (Sukman neocortex),
-`R2` (Sukman CA1), or `M1` (ACORN M1/SMA). With `LOAD_RESULTS = True`,
-**Run All** displays any saved results for that ID. Set `LOAD_RESULTS = False`
-to fit from `data/proceed/<DATASET>/dataset.npz`. The single-feature benchmark
-defaults to 50 repeats and 100 permutations and writes results to
-`out/<DATASET>/model/feature_importance/single_feature/`.
+`R2` (Sukman CA1), `M1` (ACORN M1/SMA), or `M2` (Su visual cortex).
+Enable any combination of the analysis switches and choose **Run All**.
+Set `LOAD_RESULTS = False` to fit from `data/proceed/<DATASET>/dataset.npz`,
+or `True` to display saved results for the selected analyses.
+
+| Switch | Analysis | Results under `out/<DATASET>/model/feature_importance/` |
+| --- | --- | --- |
+| `RUN_SINGLE_FEATURES` | Observed single-feature CV | `single_feature/observed/` |
+| `RUN_SINGLE_FEATURE_PERMUTATIONS` | Dataset-wide permutation tests and matching observed scores | `single_feature/permutation/` |
+| `RUN_COMBINATIONS` | Feature-set sweep, including single features by default | `feature_set_sweep/` |
+
+The default settings use 50 observed repetitions and 100 draws when
+permutation tests are enabled. Use `SWEEP_MIN_FEATURES = 2` to limit the
+sweep to pairs and larger sets. Shapley values require a complete sweep
+including single features. Load mode also supports the older single-feature
+exports directly under `single_feature/`.
 
 To resume an interrupted fit, rerun with `LOAD_RESULTS = False` and the same
 settings. The notebook saves completed observed repetitions and final fits in
 `.fit_cache/` under the dataset's feature-importance output directory.
 Completed permutation draws are saved in `single_feature/.null_cache/`.
-
-Set `RUN_COMBINATIONS = True` to enable the feature-set sweep. To run it after
-the single-feature benchmark, set `LOAD_RESULTS = False` and
-`RUN_SINGLE_FEATURES = False`. The sweep fits pairs and larger sets and combines
-them with the saved single-feature rows in `feature_set_sweep/`. Set
-`SWEEP_MIN_FEATURES = 1` to refit single features in the sweep.
 
 For plots from a saved sweep, pass `repetition_scores.csv` to
 `plot_single_feature_scores` in [plot.py](../features/plot.py). Each plot

@@ -17,7 +17,6 @@ from ._unit_groups import map_unit_groups
 RAW_DATA_DIR = RAW_DATA_ROOT / "Rodent" / "CellExplorer"
 GT_PATH = RAW_DATA_DIR / "groundTruth_cell_list.mat"
 LABELS = ["PV", "PVVGAT", "VGAT", "Pyramidal", "Axo_Axonic", "SST", "VIP", "Unknown"]
-GT_LABELS = LABELS
 
 
 def load_raw_cellexplorer(raw_data_dir: Path = RAW_DATA_DIR) -> dict:
