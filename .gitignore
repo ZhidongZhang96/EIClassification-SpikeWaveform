@@ -12,3 +12,5 @@ __pycache__/
 !/tests/test_sukman2022.py
 !/tests/test_feature_analysis.py
 !/tests/test_proceed_data.py
+.null_cache
+.fit_cache
