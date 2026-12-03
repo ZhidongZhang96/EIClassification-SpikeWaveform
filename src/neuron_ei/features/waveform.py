@@ -7,7 +7,7 @@ from scipy.interpolate import CubicSpline
 
 
 class WaveformFeatures:
-    """Extract all available waveform features from the preprocessed waveforms.
+    """Extract all available waveform features from the preprocessed and original waveforms.
 
     It assumes the waveforms are clearly negative (with one post-peak) and do not belong to any strage type (e.g., doublet). 
 
@@ -15,21 +15,24 @@ class WaveformFeatures:
     1. **Duration** (ms): the time between the negative trough and the subsequent peak 
     2. **Width** (ms): the width of the negative trough (usually calculated at the midpoint between the baseline and the trough's minimum) 
     3. **Repolarization time** (ms): time from peak to the following 0.75 peak point.
-    4. **Peak-to-trough ratio**: the ratio between the amplitudes of the negative trough and the following positive peak, both measured relative to the baseline 
-    5. **Amplitude**: the unsigned difference between the minimum and maximum 
+    4. **Peak-to-trough ratio**: the ratio between the amplitudes of the negative trough and the following positive peak, both measured relative to the baseline.
+    5. **Amplitude**: the unsigned difference between the minimum and maximum *of the original waveforms*.
     6. **Slope gradient**: the gradient at time x of the waveform before the trough (depolarizing slope), following the trough (recovery slope or repolarizing slope) and following the peak (end slope or hyperpolarizing slope) 
     
     **NOTE**: Due to waveform variation, features depending on the post-trough period have to be tolerant with conditions with multiple peak, no peak but increasing, etc. Unavailable features like rep. time should be set NaN.
 
     Attributes:
-        waveforms (np.ndarray): 2D array with shape (n_neurons, n_timepoints), in arbitrary unit.
-        fs_hz (int): sampling frequency after potential interpolating, in Hz.
+        waveforms (np.ndarray): The processed waveforms. 2D array with shape (n_neurons, n_timepoints), in arbitrary unit.
+        original_waveforms (np.ndarray): The original waveforms. 2D array with shape (n_neurons, n_timepoints), in arbitrary unit.
+        fs_hz (float): sampling frequency after potential interpolating, in Hz.
     """
 
-    def __init__(self, waveforms: np.ndarray, fs_hz: int, **kwargs) -> None:
+    def __init__(self, waveforms: np.ndarray, original_waveforms: np.ndarray, fs_hz: float, **kwargs) -> None:
 
-        waveforms = np.atleast_2d(waveforms)    # shape (n_neurons, n_timepoints)
-        self.waveforms = waveforms
+        self.waveforms = np.atleast_2d(waveforms)    
+        self.original_waveforms = np.atleast_2d(original_waveforms)
+        # shape (n_neurons, n_timepoints)
+
         self.fs_hz = fs_hz
         self.cal_post_peak()
 
@@ -258,7 +261,8 @@ class WaveformFeatures:
         return np.abs(troughs / peaks)
 
     def _amplitudes(self):
-        return np.abs(self.waveforms.max(axis=-1) - self.waveforms.min(axis=-1))
+        """Amplitudes are computed from the original waveforms, not the normalized processed waveforms."""
+        return np.abs(self.original_waveforms.max(axis=-1) - self.original_waveforms.min(axis=-1))
 
     def _widths_ms(self):
         """Measure the trough width between its nearest half-height crossings.

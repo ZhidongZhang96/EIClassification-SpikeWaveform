@@ -66,7 +66,7 @@ def load_raw_acorn(raw_data_path: Path = RAW_DATA_PATH) -> dict:
 SETTINGS = {
     "loader": load_raw_acorn,
     "data_source": RAW_DATA_PATH,
-    "waveform_key": "normalizedWF",
+    "waveform_key": "cleanWF",
     "positive_label": LABELS[0],
     "labels": LABELS,
     "preparation": {

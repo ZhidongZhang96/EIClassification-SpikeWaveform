@@ -49,6 +49,7 @@ class PreparedDataset(_OptionalPreparedFields):
     """Fields returned when loading a saved analysis cohort."""
 
     waveforms: NDArray[np.floating]
+    original_waveforms: NDArray[np.floating]
     unit_id: NDArray[np.str_]
     labels: NDArray[np.str_]
     label_group: NDArray[np.str_]
@@ -133,7 +134,8 @@ def build_proceed_dataset(dataset_id: str, *, overwrite: bool = False) -> Path:
         unit_ids = [f"{source}:{row}" for row in range(len(labels))]
 
     preparation = settings["preparation"]
-    waveforms = prepare_WF(raw[waveform_key][selection], native_fs_hz, **preparation)
+    original_waveforms = raw[waveform_key][selection]
+    waveforms = prepare_WF(original_waveforms, native_fs_hz, **preparation)
     metadata: dict[str, object] = {
         "dataset_id": dataset_id,
         "source": source,
@@ -145,8 +147,9 @@ def build_proceed_dataset(dataset_id: str, *, overwrite: bool = False) -> Path:
         "labels_unique": settings["labels"],
         "positive_label": settings["positive_label"],
     }
-    arrays: dict[str, NDArray | int] = {
+    arrays: dict[str, NDArray | int | Any] = {
         "waveforms": waveforms,
+        "original_waveforms": original_waveforms,
         "regions": np.asarray(raw["regions"], dtype=str)[selection],
         "labels": cohort_labels,
         **groups,

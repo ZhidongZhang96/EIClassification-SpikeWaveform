@@ -161,7 +161,7 @@ def center_spikes(
 
 
 def normalized_spikes(waveforms: np.ndarray) -> np.ndarray:
-    """Normalize the waveforms by their amplitudes: V = V / max(|V|)
+    """Normalize the waveforms by their absolute max: V = V / max(|V|)
 
     Args:
         waveforms (np.ndarray): 
