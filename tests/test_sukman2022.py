@@ -60,7 +60,7 @@ def test_overview_keeps_all_tag_statuses_and_reports_available_stages(source):
     assert overview["session"].tolist() == ["session_with_underscore"] * 6
 
 
-def test_mean_loader_preserves_source_amplitude_and_selects_peak_to_peak_channel(source):
+def test_mean_loader_converts_amplitude_and_selects_peak_to_peak_channel(source):
     data = sukman2022.load_raw_sukman2022(source)
     assert data["unit_id"].tolist() == ["session_with_underscore_3_2"]
     assert data["labels"].tolist() == ["PYR"]
@@ -68,10 +68,11 @@ def test_mean_loader_preserves_source_amplitude_and_selects_peak_to_peak_channel
     assert data["multichannelWF"].shape == (1, 8, 32)
     assert data["originalWF"].shape == (1, 32)
     assert data["main_channel"].tolist() == [2]
-    np.testing.assert_array_equal(data["originalWF"][0, :3], [-8, 7, 0])
+    np.testing.assert_array_equal(data["originalWF"][0, :3], [-0.9765625, 0.8544921875, 0])
+    np.testing.assert_array_equal(data["multichannelWF"][0, 0, :2], [-1.220703125, 0])
     np.testing.assert_allclose(data["time_ms"][[0, 1, -1]], [0, .05, 1.55])
     assert data["fs_hz"] == 20_000
-    assert data["amplitude_unit"] == "ADC counts"
+    assert data["amplitude_unit"] == "µV"
 
 
 def test_mean_loader_aligns_available_empty_and_missing_spike_trains(timed_source):
@@ -105,7 +106,11 @@ def test_spikes_decode_time_major_binary_and_exclude_light_boundaries(source):
     unit_id = "session_with_underscore_3_2"
     raw = sukman2022.load_sukman2022_spikes(unit_id, source)
     assert raw["waveforms"].shape == (5, 8, 32)
-    np.testing.assert_array_equal(raw["waveforms"][0, :2, :3], [[0, 8, 16], [1, 9, 17]])
+    assert raw["amplitude_unit"] == "µV"
+    np.testing.assert_array_equal(
+        raw["waveforms"][0, :2, :3],
+        [[0, 0.9765625, 1.953125], [0.1220703125, 1.0986328125, 2.0751953125]],
+    )
     np.testing.assert_array_equal(raw["spike_times_ms"], [0, 10, 30, 45, 50])
     cleaned = sukman2022.load_sukman2022_spikes(unit_id, source, remove_light=True)
     np.testing.assert_array_equal(cleaned["spike_times_ms"], [0, 50])

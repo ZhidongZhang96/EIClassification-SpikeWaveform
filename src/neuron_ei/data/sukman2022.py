@@ -5,8 +5,9 @@ and unnormalized mean waveforms for 512 PYR/PV units.
 ``raw`` denotes this project's source-loading stage: acquisition filtering,
 detrending, sorting, and unit selection already happened upstream.
 
-Saved means are (8 channels, 32 samples) at 20 kHz, in the source ADC-count
-scale. They precede Fourier upsampling, main-channel scaling, and delta
+Saved means are (8 channels, 32 samples) at 20 kHz. The loaders convert
+source ADC counts to µV using the authors' Figure 1B plotting convention.
+The saved means precede Fourier upsampling, main-channel normalization, and delta
 transformation. All 512 means are stored in ``clusters_data_wf_trans``;
 despite that directory name, its saved means are not delta-transformed.
 Recorded spike times are supplied only for the demo shank, covering five of
@@ -27,6 +28,13 @@ RAW_DATA_DIR = RAW_DATA_ROOT / "Rodent" / "Sukman & Stark, 2022"
 FS_HZ = 20_000
 N_CHANNELS = 8
 N_SAMPLES = 32
+
+# Match VOL_RANGE, AMPLIFICATION, and NBITS in SpatiotemporalSpiking/src/constants.py.
+ADC_VOLTAGE_RANGE_V = 8
+AMPLIFIER_GAIN = 1_000
+ADC_BITS = 16
+MICROVOLTS_PER_COUNT = ADC_VOLTAGE_RANGE_V * 1e6 / (AMPLIFIER_GAIN * 2**ADC_BITS)
+
 LABELS_MAP = {-3: "Conflicting", -1: "Untagged", 0: "PV", 1: "PYR"}
 REGIONS = {0: "Neocortex", 1: "CA1"}
 
@@ -60,14 +68,14 @@ def load_raw_sukman2022(
         - `region_area` (str array): Intermediate anatomical category.
         - `region_group` (str array): Broad anatomical category.
         - `originalWF` (float array, `(n_units, 32)`): Main-channel source
-          means in ADC counts.
+          means in µV.
         - `main_channel` (int array): Zero-based channels selected by
           largest peak-to-peak range in each saved mean.
         - `multichannelWF` (float array, `(n_units, 8, 32)`): All-channel means
-          in ADC counts.
+          in µV.
         - `time_ms` (float array, `(32,)`): Shared snippet-relative times in ms.
         - `fs_hz` (int): Native sampling rate, 20,000 Hz.
-        - `amplitude_unit` (str): `ADC counts`.
+        - `amplitude_unit` (str): `µV`.
         - `spike_times_s` (object array): Session-relative spike vectors in
           seconds. Missing trains are `np.nan`. Supplied trains with zero
           selected events are empty vectors.
@@ -93,7 +101,7 @@ def load_raw_sukman2022(
         if waveform.shape != (N_CHANNELS, N_SAMPLES):
             raise ValueError(f"{unit_id}: expected mean waveform shape (8, 32), got {waveform.shape}")
         means.append(waveform)
-    multichannelWF = np.stack(means)
+    multichannelWF = np.stack(means) * MICROVOLTS_PER_COUNT
     main_channel = np.ptp(multichannelWF, axis=2).argmax(axis=1)
 
     originalWF = multichannelWF[np.arange(len(multichannelWF)), main_channel]
@@ -129,7 +137,7 @@ def load_raw_sukman2022(
         "multichannelWF": multichannelWF,
         "time_ms": np.arange(N_SAMPLES) / FS_HZ * 1000,
         "fs_hz": FS_HZ,
-        "amplitude_unit": "ADC counts",
+        "amplitude_unit": "µV",
         "spike_times_s": spike_times_s,
         "has_spike_times": has_spike_times,
         "light_removed": remove_light,
@@ -228,13 +236,13 @@ def load_sukman2022_spikes(
         Dictionary with these keys.
 
         - `unit_id` (str): Source session_shank_cluster identifier.
-        - `waveforms` (int16 array, `(n_spikes, 8, 32)`): Recorded snippets in
-          ADC counts. The loader memory-maps the spk file and copies the
+        - `waveforms` (float array, `(n_spikes, 8, 32)`): Recorded snippets in
+          µV. The loader memory-maps the spk file and converts only the
           selected unit's snippets.
         - `spike_times_ms` (float array, `(n_spikes,)`): Session-relative times in ms.
         - `time_ms` (float array, `(32,)`): Shared snippet-relative times in ms.
         - `fs_hz` (int): Native sampling rate, 20,000 Hz.
-        - `amplitude_unit` (str): `ADC counts`.
+        - `amplitude_unit` (str): `µV`.
         - `light_removed` (bool): Whether light exclusion was requested.
 
     Raises:
@@ -255,11 +263,11 @@ def load_sukman2022_spikes(
                          shape=(len(times_ms), N_SAMPLES, N_CHANNELS))
     return {
         "unit_id": unit_id,
-        "waveforms": snippets[selected].transpose(0, 2, 1),
+        "waveforms": snippets[selected].transpose(0, 2, 1) * MICROVOLTS_PER_COUNT,
         "spike_times_ms": times_ms[selected],
         "time_ms": np.arange(N_SAMPLES) / FS_HZ * 1000,
         "fs_hz": FS_HZ,
-        "amplitude_unit": "ADC counts",
+        "amplitude_unit": "µV",
         "light_removed": remove_light,
     }
 

@@ -22,8 +22,8 @@ class WaveformFeatures:
     **NOTE**: Due to waveform variation, features depending on the post-trough period have to be tolerant with conditions with multiple peak, no peak but increasing, etc. Unavailable features like rep. time should be set NaN.
 
     Attributes:
-        waveforms (np.ndarray): The processed waveforms. 2D array with shape (n_neurons, n_timepoints), in arbitrary unit.
-        original_waveforms (np.ndarray): The original waveforms. 2D array with shape (n_neurons, n_timepoints), in arbitrary unit.
+        waveforms (np.ndarray): The processed waveforms in AU. 2D array with shape (n_neurons, n_timepoints), in arbitrary unit.
+        original_waveforms (np.ndarray): The original waveforms in µV. 2D array with shape (n_neurons, n_timepoints), in arbitrary unit.
         fs_hz (float): sampling frequency after potential interpolating, in Hz.
     """
 

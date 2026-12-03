@@ -84,11 +84,14 @@ chunk-based features. The loaders ignore these CSVs.
 
 ### Waveforms, preprocessing and labels
 
-- **Native waveforms:** 8 channels × 32 samples at **20 kHz**, in **ADC counts**.
-  Each snippet spans 1.6 ms, with sample positions 0–1.55 ms.
+- **Native waveforms.** Each snippet has 8 channels × 32 samples at **20 kHz**.
+  The loaders convert the stored ADC counts to **µV** using the authors'
+  Figure 1B settings (8 V full-scale range, 1,000× gain, 16 bits), giving
+  0.1220703125 µV/count. The demo session XML lists a 20 V range.
+  [Figure 1B acquisition constants](https://github.com/EranStarkLab/SpatiotemporalSpiking/blob/ed133c5132d1badfce4ca8b22129c1ea7d69c53a/src/constants.py#L209-L217)
 - **“Raw” processing:** acquisition filtering (1–5000 Hz), snippet extraction,
   detrending, automatic sorting and manual adjustment already occurred.
-  Loading preserves the stored samples, amplitudes and polarity.
+  Loading preserves the native sampling grid and polarity.
 - **Light exclusion:** saved means exclude light intervals plus 10 ms on each
   side. Both loaders keep all recorded spike times by default;
   `remove_light=True` excludes those intervals, including endpoints, without
