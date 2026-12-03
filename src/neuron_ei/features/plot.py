@@ -44,7 +44,7 @@ _FEATURE_LABELS_DISTRI = {
     "width_ms": "Width (ms)",
     "rep_time_ms": "Repolarization time (ms)",
     "peak_trough_ratio": "Peak-to-trough ratio",
-    "amplitude": "Amplitude (µV)",
+    "amplitude": "Amplitude",
     "de_slope": "De-slope (AU/ms)",
     "re_slope": "Re-slope (AU/ms)",
     "hyper_slope": "Hyper-slope (AU/ms)",
@@ -53,7 +53,8 @@ _FEATURE_LABELS_DISTRI = {
 
 def plot_wf_feat_distri(features_df, labels,
                         *,
-                        cell_colors = {"PTN": "#D55E00", "INT": "#0072B2"}
+                        cell_colors = {"PTN": "#D55E00", "INT": "#0072B2"},
+                        amplitude_unit: str | None = "µV",
                         ):
 
     rng = np.random.default_rng(42)
@@ -96,7 +97,10 @@ def plot_wf_feat_distri(features_df, labels,
                 )
                 group_labels.append(f"{cell_type}\n(n={len(values)})")
             ax.set_xticks(range(len(cell_colors)), group_labels)
-            ax.set_title(_FEATURE_LABELS_DISTRI[feature])
+            title = _FEATURE_LABELS_DISTRI[feature]
+            if feature == "amplitude" and amplitude_unit:
+                title = f"{title} ({amplitude_unit})"
+            ax.set_title(title, fontsize=15)
             ax.set_xlim(-0.45, 1.45)
             ax.margins(y=0.08)
             ax.set_axisbelow(True)
@@ -159,7 +163,7 @@ def plot_association_heatmap(
         p_values = result.spearman_p_adjusted if adjusted else result.spearman_p
         title = "Spearman rank correlation"
         color_options = {"cmap": cmap, "vmin": -1, "vmax": 1}
-        colorbar_options = {"label": "Spearman Correlation Coefficients ρ", "ticks": [-1, 0, 1], "format": "%d"}
+        colorbar_options = {"label": "Spearman's ρ", "ticks": [-1, 0, 1], "format": "%d"}
     elif metric == "mi":
         matrix = result.mi
         p_values = result.mi_p_adjusted if adjusted else result.mi_p
@@ -189,24 +193,32 @@ def plot_association_heatmap(
         n_stars = sum(probabilities[row, col] < threshold for threshold in thresholds)
         annotations[row, col] = f"{values[row, col]:.2f}" + (" " + "*" * n_stars if n_stars else "")
 
-    fig, ax = plt.subplots(figsize=(8, 6), layout="constrained")
+    fig, ax = plt.subplots(figsize=(10, 8), layout="constrained")
     sns.heatmap(
         matrix, mask=mask, annot=annotations, fmt="", square=True,
         cbar_kws=colorbar_options, ax=ax, **color_options,
     )
-    ax.set_title(f"{title} ({dataset_name})")
+    ax.collections[0].colorbar.ax.yaxis.label.set_fontsize(12)
+    ax.set_title(f"{dataset_name}", fontsize=13)
     if p_values is not None:
         label = "Holm-adjusted permutation p-values" if adjusted else "Permutation p-values"
         ax.set_xlabel(f"{label}\n* p < 0.05, ** p < 0.01, *** p < 0.001")
     return fig, ax
 
 
-def plot_mi_vs_spearman(result: FeatureAssociations, dataset_name = None) -> tuple[Figure, Axes]:
+def plot_mi_vs_spearman(
+    result: FeatureAssociations,
+    dataset_name=None,
+    *,
+    alignment: tuple[float, float] | None = None,
+) -> tuple[Figure, Axes]:
     """Plot MI against absolute Spearman correlation for each unique pair.
 
     Args:
         result: Pairwise association estimates in the same feature order.
         dataset_name: Optional title for the scatterplot.
+        alignment: Optional saved Spearman coefficient and permutation p-value.
+            Defaults to calculating both from the supplied matrices.
 
     Returns:
         The Matplotlib figure and scatterplot axes. When at least three
@@ -225,19 +237,19 @@ def plot_mi_vs_spearman(result: FeatureAssociations, dataset_name = None) -> tup
 
     fig, ax = plt.subplots(figsize=(6, 4), layout="constrained")
     ax.scatter(rho, mi, color="#0072B2")
-    ax.set(xlabel="Spearman |ρ|", ylabel="MI (bits)")
+    ax.set(xlabel="Spearman's |ρ|", ylabel="MI (bits)")
     ax.set_ylim(bottom=-0.08)
-    ax.set_xlim(left=0,right=1)
+    ax.set_xlim(left=-0.02,right=1)
     if dataset_name:
-        ax.set_title(dataset_name)
-    coefficient, p_value = mi_rho_alignment(result)
+        ax.set_title(dataset_name, fontsize=13)
+    coefficient, p_value = mi_rho_alignment(result) if alignment is None else alignment
     if np.isfinite(coefficient):
         fit = linregress(rho, mi)
         x_line = np.array([rho.min(), rho.max()])
         label = f"Spearman ρ = {coefficient:.3f}"
+        label += f"\n$R^2$ = {fit.rvalue**2:.3f}"
         if np.isfinite(p_value):
             label += f"\n$p$ = {p_value:.3g}"
-        label += f"\n$R^2$ = {fit.rvalue**2:.3f}"
         ax.plot(x_line, fit.intercept + fit.slope * x_line, color="#0072B2", lw=1)
 
         ax.text(

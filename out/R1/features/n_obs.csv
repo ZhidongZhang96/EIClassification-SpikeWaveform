@@ -1,0 +1,10 @@
+feature,duration_ms,width_ms,rep_time_ms,amplitude,peak_trough_ratio,de_slope,re_slope,hyper_slope,end_slope
+duration_ms,63.0,63.0,,63.0,63.0,63.0,63.0,63.0,
+width_ms,63.0,63.0,,63.0,63.0,63.0,63.0,63.0,
+rep_time_ms,,,,,,,,,
+amplitude,63.0,63.0,,63.0,63.0,63.0,63.0,63.0,
+peak_trough_ratio,63.0,63.0,,63.0,63.0,63.0,63.0,63.0,
+de_slope,63.0,63.0,,63.0,63.0,63.0,63.0,63.0,
+re_slope,63.0,63.0,,63.0,63.0,63.0,63.0,63.0,
+hyper_slope,63.0,63.0,,63.0,63.0,63.0,63.0,63.0,
+end_slope,,,,,,,,,

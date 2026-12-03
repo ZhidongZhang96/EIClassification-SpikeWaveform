@@ -1,0 +1,10 @@
+feature,duration_ms,width_ms,rep_time_ms,amplitude,peak_trough_ratio,de_slope,re_slope,hyper_slope,end_slope
+duration_ms,87,87,86,87,87,87,87,87,86
+width_ms,87,87,86,87,87,87,87,87,86
+rep_time_ms,86,86,86,86,86,86,86,86,86
+amplitude,87,87,86,87,87,87,87,87,86
+peak_trough_ratio,87,87,86,87,87,87,87,87,86
+de_slope,87,87,86,87,87,87,87,87,86
+re_slope,87,87,86,87,87,87,87,87,86
+hyper_slope,87,87,86,87,87,87,87,87,86
+end_slope,86,86,86,86,86,86,86,86,86
