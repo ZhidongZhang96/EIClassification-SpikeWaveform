@@ -27,6 +27,9 @@ _FEATURE_LABELS = {
     "rep_time_ms": "Repolarization time",
     "peak_trough_ratio": "Peak-to-trough ratio",
     "amplitude": "Amplitude",
+    "de_slope": "Depolarization slope",
+    "re_slope": "Repolarization slope",
+    "hyper_slope": "Hyperpolarization slope",
     "end_slope": "End slope",
 }
 _MODEL_STYLES = {
@@ -36,19 +39,23 @@ _MODEL_STYLES = {
     "xgboost": ("XGBoost", "#D55E00"),
 }
 
+_FEATURE_LABELS_DISTRI = {
+    "duration_ms": "Duration (ms)",
+    "width_ms": "Width (ms)",
+    "rep_time_ms": "Repolarization time (ms)",
+    "peak_trough_ratio": "Peak-to-trough ratio",
+    "amplitude": "Amplitude (µV)",
+    "de_slope": "De-slope (AU/ms)",
+    "re_slope": "Re-slope (AU/ms)",
+    "hyper_slope": "Hyper-slope (AU/ms)",
+    "end_slope": "End slope (AU/ms)",
+}
 
 def plot_wf_feat_distri(features_df, labels,
                         *,
                         cell_colors = {"PTN": "#D55E00", "INT": "#0072B2"}
                         ):
-    feature_labels = {
-        "duration_ms": "Duration (ms)",
-        "width_ms": "Width (ms)",
-        "rep_time_ms": "Repolarization time (ms)",
-        "peak_trough_ratio": "Peak-to-trough ratio",
-        "amplitude": "Amplitude (normalized)",
-        "end_slope": "End slope (normalized amplitude / ms)",
-    }
+
     rng = np.random.default_rng(42)
 
     with plt.rc_context({
@@ -89,7 +96,7 @@ def plot_wf_feat_distri(features_df, labels,
                 )
                 group_labels.append(f"{cell_type}\n(n={len(values)})")
             ax.set_xticks(range(len(cell_colors)), group_labels)
-            ax.set_title(feature_labels[feature])
+            ax.set_title(_FEATURE_LABELS_DISTRI[feature])
             ax.set_xlim(-0.45, 1.45)
             ax.margins(y=0.08)
             ax.set_axisbelow(True)
@@ -128,6 +135,7 @@ def plot_association_heatmap(
     dataset_name: str,
     metric: Literal["spearman", "mi"],
     adjusted: bool = False,
+    feature_order: pd.Index | None = None,
 ) -> tuple[Figure, Axes]:
     """Plot the strict lower triangle with stars from the selected p-value matrix.
 
@@ -135,6 +143,8 @@ def plot_association_heatmap(
         result: Feature estimates and optional permutation p-values.
         metric: Plot Spearman rank correlation or mutual information.
         adjusted: Use the Holm-adjusted p-values when True.
+        feature_order: Optional axis labels in display order. Features absent
+            from the result appear as blank rows and columns.
 
     Returns:
         The Matplotlib figure and heatmap axes.
@@ -164,6 +174,11 @@ def plot_association_heatmap(
         raise ValueError("At least one feature is required to plot a heatmap.")
     if adjusted and p_values is None:
         raise ValueError("Holm-adjusted p-values are unavailable. Run with p_adjust='holm'.")
+
+    if feature_order is not None:
+        matrix = matrix.reindex(index=feature_order, columns=feature_order)
+        if p_values is not None:
+            p_values = p_values.reindex(index=feature_order, columns=feature_order)
 
     values = matrix.to_numpy()
     mask = np.triu(np.ones(values.shape, dtype=bool)) | ~np.isfinite(values)

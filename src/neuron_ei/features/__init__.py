@@ -1,4 +1,11 @@
 from .waveform import WaveformFeatures
 
 
-__all__ = ["WaveformFeatures"]
+# The short Sukman & Stark snippets often end before the falling half-peak
+# crossing needed for these two features.
+IGNORED_FEATURES_BY_DATASET: dict[str, tuple[str, ...]] = {
+    "R1": ("rep_time_ms", "end_slope"),
+    "R2": ("rep_time_ms", "end_slope"),
+}
+
+__all__ = ["IGNORED_FEATURES_BY_DATASET", "WaveformFeatures"]

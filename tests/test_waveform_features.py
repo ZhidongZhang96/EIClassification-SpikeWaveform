@@ -18,6 +18,38 @@ def waveform_features():
     return features
 
 
+def test_value_point_returns_crossing_inside_last_sample_interval(waveform_features):
+    waveform_features.waveforms = np.array([[0., 1., 2.]])
+
+    times = waveform_features.find_value_point(
+        np.array([0.75]), start_ms=np.array([0.05]), end_ms=np.array([0.1])
+    )
+
+    np.testing.assert_allclose(times, [0.075])
+
+
+def test_critical_point_returns_maximum_between_samples(waveform_features):
+    sample_times = np.arange(4) / 10
+    waveform_features.waveforms = (1 - 100 * (sample_times - 0.16)**2)[None, :]
+
+    times = waveform_features.find_critical_point("max", start_ms=np.array([0.1]))
+
+    np.testing.assert_allclose(times, [0.16])
+
+
+def test_value_point_can_select_crossing_nearest_upper_bound(waveform_features):
+    sample_times = np.arange(4) / 10
+    waveform_features.waveforms = (
+        (sample_times - 0.04) * (sample_times - 0.12) * (sample_times - 0.25)
+    )[None, :]
+
+    times = waveform_features.find_value_point(
+        np.array([0.]), end_ms=np.array([0.2]), last=True
+    )
+
+    np.testing.assert_allclose(times, [0.12])
+
+
 @pytest.mark.parametrize(
     "waveform",
     [
@@ -35,7 +67,7 @@ def test_width_is_nan_when_a_half_height_crossing_is_missing(
     assert np.isnan(waveform_features._widths_ms()[0])
 
 
-@pytest.mark.parametrize("waveform", [[-.5, -1., -.5, 0.], [0., -.5, -1., -.5]])
+@pytest.mark.parametrize("waveform", [[-.5, -1., -.5, 1.], [1., -.5, -1., -.5]])
 def test_width_accepts_half_height_crossings_at_snippet_boundaries(
     waveform_features, waveform
 ):
@@ -49,28 +81,30 @@ def test_extraction_preserves_a_truncated_half_width_as_nan():
         [[-.8, -1., -.8, -.4, 0., .3, .5, .3, .1, -.15, -.2, -.1, -.05, 0.]]
     )
 
-    results = WaveformFeatures(waveform, 10_000).results
+    results = WaveformFeatures(waveform, waveform, 10_000).results
 
     assert np.isnan(results.loc[0, "width_ms"])
-    assert np.isfinite(results.drop(columns="width_ms").to_numpy()).all()
+    assert np.isnan(results.loc[0, "de_slope"])
+    assert np.isfinite(results.drop(columns=["width_ms", "de_slope"]).to_numpy()).all()
 
 
 def test_extraction_preserves_an_unavailable_repolarization_time_as_nan():
     waveform = np.array(
-        [[-.1, -.5, -1., -.5, 0., .5, 1., .9, .8, .7, .6, .5, .4, .3]]
+        [[-.1, -.5, -1., -.5, 0., .5, 1., .9, .85, .8, .75, .7, .65, .6]]
     )
 
-    results = WaveformFeatures(waveform, 10_000).results
+    results = WaveformFeatures(waveform, waveform, 10_000).results
 
     assert np.isnan(results.loc[0, "rep_time_ms"])
-    assert np.isfinite(results.drop(columns="rep_time_ms").to_numpy()).all()
+    assert np.isnan(results.loc[0, "end_slope"])
+    assert np.isfinite(results.drop(columns=["rep_time_ms", "end_slope"]).to_numpy()).all()
 
 
 @pytest.mark.parametrize(
     "method, arguments, expected",
     [
-        ("find_critical_point", {"target": "max", "start": np.full(4, 4)}, 6.),
-        ("find_value_point", {"target_values": np.zeros(4), "start": np.full(4, 2)}, 4.),
+        ("find_critical_point", {"target": "max", "start_ms": np.full(4, .4)}, .60455304),
+        ("find_value_point", {"target_values": np.zeros(4), "start_ms": np.full(4, .2)}, .4),
         ("cal_slope_gradient", {"t_target_ms": np.full(4, .7)}, -5.88585592),
     ],
 )
@@ -106,21 +140,29 @@ def test_extraction_reuses_splines_for_the_instance(waveform_features, monkeypat
 
     monkeypatch.setattr(waveform_module, "CubicSpline", count_spline_constructions)
 
-    extracted = WaveformFeatures(waveforms, waveform_features.fs_hz)
+    extracted = WaveformFeatures(waveforms, waveforms, waveform_features.fs_hz)
     repeated_results = extracted.extract_features()
 
     pd.testing.assert_frame_equal(repeated_results, extracted.results)
     assert spline_count == len(waveforms)
 
 
-def test_extraction_preserves_complete_waveform_features(waveform_features):
-    results = WaveformFeatures(
-        waveform_features.waveforms, waveform_features.fs_hz
-    ).results
+def test_extraction_measures_slopes_at_continuous_crossings():
+    waveform = np.array([0., -1., 0., 1., 0.])
+    results = WaveformFeatures(waveform, 10 * waveform, 10_000).results.iloc[0]
+    expected = {
+        "peak_trough_ratio": 1.0,
+        "amplitude": 20.0,
+        "duration_ms": 0.230940107676,
+        "width_ms": 0.13680805733,
+        "rep_time_ms": 0.0614403323405,
+        "de_slope": -17.9639514045,
+        "re_slope": 11.7251365543,
+        "hyper_slope": 11.7251365543,
+        "end_slope": -17.9639514045,
+    }
 
-    np.testing.assert_allclose(
-        results.iloc[0].to_numpy(), [.4, .2, .4, 1., 2., -5.88585592]
-    )
+    np.testing.assert_allclose(results[list(expected)], list(expected.values()))
 
 
 @pytest.fixture
@@ -133,6 +175,9 @@ def features():
             "rep_time_ms": [0.5, 0.7, 0.6],
             "peak_trough_ratio": [2.0, 3.0, 2.5],
             "amplitude": [1.5, 1.3, 1.4],
+            "de_slope": [-2.0, -3.0, -1.0],
+            "re_slope": [1.0, 3.0, 2.0],
+            "hyper_slope": [0.4, 0.1, 0.2],
             "end_slope": [-0.2, 0.0, 0.3],
         },
         index=["unit_a", "unit_b", "unit_c"],
