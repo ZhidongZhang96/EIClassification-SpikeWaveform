@@ -101,11 +101,13 @@ def plot_wf_feat_distri(features_df, labels,
         return fig, axes
 
 
-def plot_matrix(corr_matrix, vmin=-1, vmax=1):
+def plot_matrix(corr_matrix, vmin=-1, vmax=1, rm_diag=False):
     fig, ax = plt.subplots(figsize=(8, 6), layout="constrained")
 
-    mask = np.triu(np.ones_like(corr_matrix, dtype=bool), k=1)
-
+    if rm_diag:
+        mask = np.triu(np.ones_like(corr_matrix, dtype=bool),k=0)
+    else:
+        mask = np.triu(np.ones_like(corr_matrix, dtype=bool), k=1)
     sns.heatmap(
         corr_matrix,
         mask=mask,
