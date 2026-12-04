@@ -25,11 +25,10 @@ SETTINGS = {
 
 # Each entry gives the source and an optional (region field, included regions) filter.
 DATASETS = {
-    "R1": ("Sukman2022", ("region_group", ("Neocortex",))),
-    "R2": ("Sukman2022", ("region_area", ("Hippocampus",))),
-
     "M1": ("ACORN", ("region_area", ("Motor cortex",))),
     "M2": ("Su2026", ("region_area", ("Visual cortex",))),
+    "R1": ("Sukman2022", ("region_group", ("Neocortex",))),
+    "R2": ("Sukman2022", ("region_area", ("Hippocampus",))),
 }
 
 
