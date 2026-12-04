@@ -12,6 +12,8 @@ from matplotlib.lines import Line2D
 from scipy.stats import linregress
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     import pandas as pd
 
     from neuron_ei.features.analysis import FeatureAssociations
@@ -38,6 +40,10 @@ _MODEL_STYLES = {
     "knn": ("KNN (unweighted)", "#009E73"),
     "xgboost": ("XGBoost", "#D55E00"),
 }
+_P_VALUE_THRESHOLDS = (0.05, 0.01, 0.001)
+_P_VALUE_LEGEND = ", ".join(
+    f"{'*' * count} p < {threshold}" for count, threshold in enumerate(_P_VALUE_THRESHOLDS, 1)
+)
 
 _FEATURE_LABELS_DISTRI = {
     "duration_ms": "Duration (ms)",
@@ -133,10 +139,95 @@ def plot_matrix(corr_matrix, vmin=-1, vmax=1, rm_diag=False):
     return fig, ax
 
 
+def plot_feature_discrimination_auc(
+    auc: pd.DataFrame,
+    p_values: pd.DataFrame,
+    dataset_colors: Mapping[str, str],
+    *,
+    title: str,
+) -> tuple[Figure, Axes]:
+    """Plot direction-independent AUCs with a common chance baseline.
+
+    Args:
+        auc: Features by dataset, with direction-independent ROC AUC values
+            between 0.5 and 1. Missing values are shown as dashes.
+        p_values: Two-sided Mann–Whitney permutation p-values with the same
+            features and datasets as `auc`.
+        dataset_colors: Bar color for each dataset column in the grouped plot.
+        title: Figure title.
+
+    Returns:
+        Matplotlib figure and axes containing individual or grouped bars.
+    """
+    grouped = len(auc.columns) > 1
+    positions = np.arange(len(auc.index))
+    bar_step = 0.8 / len(auc.columns) if grouped else 0.62
+    offsets = (np.arange(len(auc.columns)) - (len(auc.columns) - 1) / 2) * bar_step
+    baseline = 0.5
+
+    with plt.rc_context({"axes.spines.top": False, "axes.spines.right": False,
+                         "axes.spines.left": False, "axes.spines.bottom": False,
+                         "font.size": 11, "axes.labelsize": 11}):
+        fig, ax = plt.subplots(figsize=(8.5, 7.7) if grouped else (7.2, 4.6), layout="constrained")
+        for dataset, offset in zip(auc.columns, offsets):
+            values = auc[dataset].to_numpy()
+            available = np.isfinite(values)
+            bar_positions = positions + offset
+            color = dataset_colors[dataset] if grouped else "#95ACB8"
+            bars = ax.barh(
+                bar_positions[available], values[available] - baseline,
+                height=0.88 * bar_step, left=baseline, color=color, label=dataset,
+                zorder=2,
+            )
+            for position in bar_positions[~available]:
+                ax.annotate("—", (baseline, position), xytext=(4, 0), textcoords="offset points",
+                            va="center", color="#536975", fontsize=9)
+            probabilities = p_values.loc[auc.index, dataset].to_numpy()
+            
+            # labels = []
+            # for feature, value, probability in zip(
+            #     auc.index[available], values[available], probabilities[available],
+            # ):
+            #     label = _p_value_stars(probability)
+            #     if not grouped and feature == "re_slope":
+            #         label = f"{label} {value:.3f}".strip()
+            #     labels.append(label)
+            # ax.bar_label(bars, labels=labels, padding=4, color="#162B36", fontsize=9 if grouped else 10)
+
+        ax.set_yticks(positions, [_FEATURE_LABELS.get(feature, feature) for feature in auc.index])
+        ax.set_ylim(len(positions) - 0.5, -0.5)
+        ax.set_xlim(0.49, 1.10)
+        ax.set_xticks(np.arange(5, 11) / 10)
+        ax.set_xlabel("Effect Size of U test")
+        ax.tick_params(axis="both", length=0, pad=6, labelsize=10)
+        ax.set_axisbelow(True)
+        ax.grid(axis="x", color="#D7E1E5", linewidth=0.7)
+        ax.axvline(baseline, color="#536975", linewidth=0.8, zorder=1)
+        ax.annotate(_P_VALUE_LEGEND, (0, 0), xycoords="axes fraction",
+                    xytext=(0, -39), textcoords="offset points", va="top",
+                    color="#536975", fontsize=9)
+        # if auc.isna().to_numpy().any():
+        #     ax.annotate("— Feature excluded", (1, 0), xycoords="axes fraction",
+        #                 xytext=(0, -39), textcoords="offset points", ha="right",
+        #                 va="top", color="#536975", fontsize=9)
+        if grouped:
+            fig.suptitle(title, x=0.015, ha="left", fontsize=13, fontweight="bold")
+            ax.legend(loc="lower left", bbox_to_anchor=(0, 1), ncol=len(auc.columns),
+                      frameon=False, borderaxespad=0, fontsize=10)
+        else:
+            ax.set_title(title, loc="left", fontsize=13)#, fontweight="bold")
+        return fig, ax
+
+
+def _p_value_stars(p_value: float) -> str:
+    """Return significance stars for a p-value using strict cutoffs."""
+    return "*" * sum(p_value < threshold for threshold in _P_VALUE_THRESHOLDS)
+
+
 def plot_association_heatmap(
     result: FeatureAssociations,
     *,
-    dataset_name: str,
+    title: str,
     metric: Literal["spearman", "mi"],
     adjusted: bool = False,
     feature_order: pd.Index | None = None,
@@ -161,13 +252,13 @@ def plot_association_heatmap(
     if metric == "spearman":
         matrix = result.spearman
         p_values = result.spearman_p_adjusted if adjusted else result.spearman_p
-        title = "Spearman rank correlation"
+        # title = "Spearman rank correlation"
         color_options = {"cmap": cmap, "vmin": -1, "vmax": 1}
         colorbar_options = {"label": "Spearman's ρ", "ticks": [-1, 0, 1], "format": "%d"}
     elif metric == "mi":
         matrix = result.mi
         p_values = result.mi_p_adjusted if adjusted else result.mi_p
-        title = "Mutual information"
+        # title = "Mutual information"
         vmax = matrix.max().max()
         positive_cmap = ListedColormap(cmap(np.linspace(0.5, 1, 128)))
         color_options = {"cmap": positive_cmap, "vmin": 0, "vmax": vmax if vmax > 0 else 1}
@@ -188,10 +279,9 @@ def plot_association_heatmap(
     mask = np.triu(np.ones(values.shape, dtype=bool)) | ~np.isfinite(values)
     annotations = np.full(values.shape, "", dtype=object)
     probabilities = p_values.to_numpy() if p_values is not None else np.full(values.shape, np.nan)
-    thresholds = (0.05, 0.01, 0.001)
     for row, col in zip(*np.where(~mask)):
-        n_stars = sum(probabilities[row, col] < threshold for threshold in thresholds)
-        annotations[row, col] = f"{values[row, col]:.2f}" + (" " + "*" * n_stars if n_stars else "")
+        stars = _p_value_stars(probabilities[row, col])
+        annotations[row, col] = f"{values[row, col]:.2f} {stars}".rstrip()
 
     fig, ax = plt.subplots(figsize=(10, 8), layout="constrained")
     sns.heatmap(
@@ -199,16 +289,16 @@ def plot_association_heatmap(
         cbar_kws=colorbar_options, ax=ax, **color_options,
     )
     ax.collections[0].colorbar.ax.yaxis.label.set_fontsize(12)
-    ax.set_title(f"{dataset_name}", fontsize=13)
+    ax.set_title(title, fontsize=13)
     if p_values is not None:
         label = "Holm-adjusted permutation p-values" if adjusted else "Permutation p-values"
-        ax.set_xlabel(f"{label}\n* p < 0.05, ** p < 0.01, *** p < 0.001")
+        ax.set_xlabel(f"{label}\n{_P_VALUE_LEGEND}")
     return fig, ax
 
 
 def plot_mi_vs_spearman(
     result: FeatureAssociations,
-    dataset_name=None,
+    title=None,
     *,
     alignment: tuple[float, float] | None = None,
 ) -> tuple[Figure, Axes]:
@@ -240,8 +330,8 @@ def plot_mi_vs_spearman(
     ax.set(xlabel="Spearman's |ρ|", ylabel="MI (bits)")
     ax.set_ylim(bottom=-0.08)
     ax.set_xlim(left=-0.02,right=1)
-    if dataset_name:
-        ax.set_title(dataset_name, fontsize=13)
+    if title:
+        ax.set_title(title, fontsize=13)
     coefficient, p_value = mi_rho_alignment(result) if alignment is None else alignment
     if np.isfinite(coefficient):
         fit = linregress(rho, mi)
