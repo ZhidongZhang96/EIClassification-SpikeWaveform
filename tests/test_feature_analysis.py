@@ -16,7 +16,12 @@ from neuron_ei.features.analysis import (
     t_test,
     u_test_auc,
 )
-from neuron_ei.features.plot import plot_association_heatmap, plot_mi_vs_spearman
+from neuron_ei.features.plot import (
+    plot_association_heatmap,
+    plot_feature_discrimination_auc,
+    plot_matrix,
+    plot_mi_vs_spearman,
+)
 
 
 def test_association_estimates_and_complete_pair_counts():
@@ -125,22 +130,54 @@ def test_discrimination_uses_the_exact_label_permutation_p_value_with_ties():
     assert result.at["width", "u_p_value"] == pytest.approx(2 / 20)
 
 
+@pytest.mark.parametrize("datasets", [["R1"], ["R1", "M2"]])
+def test_auc_plot_places_significance_stars_at_bar_ends(datasets):
+    features = ["duration_ms", "width_ms", "re_slope", "amplitude", "end_slope"]
+    auc = pd.DataFrame({dataset: [0.8, 0.9, 0.7, 0.6, np.nan] for dataset in datasets}, index=features)
+    p_values = pd.DataFrame({
+        "R1": [0.0005, 0.001, 0.01, 0.05, 0.0005],
+        "M2": [0.05, 0.03, 0.05, 0.004, 0.0005],
+    }, index=features)
+    expected = {"R1": [(0, "***"), (1, "**"), (2, "*")], "M2": [(1, "*"), (3, "**")]}
+    fig, ax = plot_feature_discrimination_auc(
+        auc, p_values[datasets], {"R1": "tab:blue", "M2": "tab:green"}, title="Test",
+    )
+    try:
+        annotated = [label for label in ax.texts
+                     if label.xycoords == "data" and label.get_text().startswith("*")]
+        expected_annotations = [(bars[index], stars)
+                                for dataset, bars in zip(datasets, ax.containers, strict=True)
+                                for index, stars in expected[dataset]]
+        assert [label.get_text() for label in annotated] == [stars for _, stars in expected_annotations]
+        for label, (bar, _) in zip(annotated, expected_annotations, strict=True):
+            assert label.xy == pytest.approx((bar.get_x() + bar.get_width(), bar.get_y() + bar.get_height() / 2))
+            assert label.xyann[0] > 0
+    finally:
+        plt.close(fig)
+
+
 def test_heatmap_stars_and_labels_follow_the_selected_p_value_matrix():
-    columns = list("abcd")
+    columns = ["duration_ms", "width_ms", "re_slope", "custom"]
     x = np.arange(12)
     result = analyze_feature_associations(
         pd.DataFrame(dict.fromkeys(columns, x)), n_permutations=0
     )
     probabilities = pd.DataFrame(np.nan, index=columns, columns=columns)
-    for first, second, value in (("a", "b", 0.0005), ("a", "c", 0.001), ("a", "d", 0.01), ("b", "c", 0.05)):
-        probabilities.loc[first, second] = probabilities.loc[second, first] = value
+    for first, second, value in ((0, 1, 0.0005), (0, 2, 0.001), (0, 3, 0.01), (1, 2, 0.05)):
+        probabilities.iloc[first, second] = probabilities.iloc[second, first] = value
     result = replace(
         result, spearman=pd.DataFrame(1.0, index=columns, columns=columns),
         spearman_p=probabilities, spearman_p_adjusted=probabilities * 100,
     )
-    fig, ax = plot_association_heatmap(result, metric="spearman")
-    adjusted_fig, adjusted_ax = plot_association_heatmap(result, metric="spearman", adjusted=True)
+    fig, ax = plot_association_heatmap(result, title="Test", metric="spearman")
+    adjusted_fig, adjusted_ax = plot_association_heatmap(result, title="Test", metric="spearman", adjusted=True)
+    matrix_fig, matrix_ax = plot_matrix(result.spearman)
     try:
+        labels = ["Duration", "Width", "Re-slope", "custom"]
+        for heatmap_ax in (ax, adjusted_ax, matrix_ax):
+            assert [tick.get_text() for tick in heatmap_ax.get_xticklabels()] == labels
+            assert [tick.get_text() for tick in heatmap_ax.get_yticklabels()] == labels
+        assert result.spearman.columns.tolist() == columns
         annotations = [text.get_text() for text in ax.texts]
         assert len(annotations) == 6
         assert annotations.count("1.00 ***") == 1
@@ -153,6 +190,7 @@ def test_heatmap_stars_and_labels_follow_the_selected_p_value_matrix():
     finally:
         plt.close(fig)
         plt.close(adjusted_fig)
+        plt.close(matrix_fig)
 
 
 def test_scatter_fits_each_finite_pair_once():
@@ -213,8 +251,8 @@ def test_mutual_information_is_returned_in_bits():
 def test_heatmaps_share_the_positive_color_ramp_with_distinct_bounds():
     x = np.arange(16, dtype=float)
     result = analyze_feature_associations(pd.DataFrame({"x": x, "y": x**2}), n_permutations=0)
-    corr_fig, corr_ax = plot_association_heatmap(result, metric="spearman")
-    mi_fig, mi_ax = plot_association_heatmap(result, metric="mi")
+    corr_fig, corr_ax = plot_association_heatmap(result, title="Test", metric="spearman")
+    mi_fig, mi_ax = plot_association_heatmap(result, title="Test", metric="mi")
     try:
         corr, mi = corr_ax.collections[0], mi_ax.collections[0]
         assert corr.get_clim() == (-1, 1)
@@ -224,7 +262,7 @@ def test_heatmaps_share_the_positive_color_ramp_with_distinct_bounds():
         assert mi.get_clim() == (0, result.mi.at["x", "y"])
         np.testing.assert_allclose(mi.cmap(0.0), corr.cmap(0.5))
         np.testing.assert_allclose(mi.cmap(1.0), corr.cmap(1.0))
-        assert mi.colorbar.ax.get_ylabel() == "MI (bits)"
+        assert mi.colorbar.ax.get_ylabel() == "Mutual Information (bits)"
     finally:
         plt.close(corr_fig)
         plt.close(mi_fig)

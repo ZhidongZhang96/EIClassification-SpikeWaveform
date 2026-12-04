@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
+import pandas as pd
 import seaborn as sns
 import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
@@ -14,8 +15,6 @@ from scipy.stats import linregress
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    import pandas as pd
-
     from neuron_ei.features.analysis import FeatureAssociations
 
 
@@ -23,17 +22,19 @@ _METRIC_LABELS = {
     "roc_auc": "ROC AUC",
     "balanced_accuracy": "balanced accuracy",
 }
+
 _FEATURE_LABELS = {
     "duration_ms": "Duration",
     "width_ms": "Width",
-    "rep_time_ms": "Repolarization time",
-    "peak_trough_ratio": "Peak-to-trough ratio",
+    "rep_time_ms": "Rep. time",
+    "peak_trough_ratio": "Peak-to-trough",
     "amplitude": "Amplitude",
-    "de_slope": "Depolarization slope",
-    "re_slope": "Repolarization slope",
-    "hyper_slope": "Hyperpolarization slope",
-    "end_slope": "End slope",
+    "de_slope": "De-slope",
+    "re_slope": "Re-slope",
+    "hyper_slope": "Hyper-slope",
+    "end_slope": "End-slope",
 }
+
 _MODEL_STYLES = {
     "logistic_regression": ("Logistic regression", "#0072B2"),
     "svm": ("SVM", "#E69F00"),
@@ -48,14 +49,20 @@ _P_VALUE_LEGEND = ", ".join(
 _FEATURE_LABELS_DISTRI = {
     "duration_ms": "Duration (ms)",
     "width_ms": "Width (ms)",
-    "rep_time_ms": "Repolarization time (ms)",
+    "rep_time_ms": "Rep. time (ms)",
     "peak_trough_ratio": "Peak-to-trough ratio",
     "amplitude": "Amplitude",
     "de_slope": "De-slope (AU/ms)",
     "re_slope": "Re-slope (AU/ms)",
     "hyper_slope": "Hyper-slope (AU/ms)",
-    "end_slope": "End slope (AU/ms)",
+    "end_slope": "End-slope (AU/ms)",
 }
+
+
+# --------------- 
+# Feature
+# --------------- 
+
 
 def plot_wf_feat_distri(features_df, labels,
                         *,
@@ -120,6 +127,8 @@ def plot_wf_feat_distri(features_df, labels,
 
 def plot_matrix(corr_matrix, vmin=-1, vmax=1, rm_diag=False):
     fig, ax = plt.subplots(figsize=(8, 6), layout="constrained")
+    if isinstance(corr_matrix, pd.DataFrame):
+        corr_matrix = corr_matrix.rename(index=_FEATURE_LABELS, columns=_FEATURE_LABELS)
 
     if rm_diag:
         mask = np.triu(np.ones_like(corr_matrix, dtype=bool),k=0)
@@ -152,7 +161,7 @@ def plot_feature_discrimination_auc(
         auc: Features by dataset, with direction-independent ROC AUC values
             between 0.5 and 1. Missing values are shown as dashes.
         p_values: Two-sided Mann–Whitney permutation p-values with the same
-            features and datasets as `auc`.
+            features and datasets as `auc`, used for stars at the bar ends.
         dataset_colors: Bar color for each dataset column in the grouped plot.
         title: Figure title.
 
@@ -182,17 +191,11 @@ def plot_feature_discrimination_auc(
             for position in bar_positions[~available]:
                 ax.annotate("—", (baseline, position), xytext=(4, 0), textcoords="offset points",
                             va="center", color="#536975", fontsize=9)
-            probabilities = p_values.loc[auc.index, dataset].to_numpy()
-            
-            # labels = []
-            # for feature, value, probability in zip(
-            #     auc.index[available], values[available], probabilities[available],
-            # ):
-            #     label = _p_value_stars(probability)
-            #     if not grouped and feature == "re_slope":
-            #         label = f"{label} {value:.3f}".strip()
-            #     labels.append(label)
-            # ax.bar_label(bars, labels=labels, padding=4, color="#162B36", fontsize=9 if grouped else 10)
+            probabilities = p_values.loc[auc.index[available], dataset]
+            ax.bar_label(
+                bars, labels=[_p_value_stars(p_value) for p_value in probabilities],
+                padding=4, color="#162B36", fontsize=9 if grouped else 10,
+            )
 
         ax.set_yticks(positions, [_FEATURE_LABELS.get(feature, feature) for feature in auc.index])
         ax.set_ylim(len(positions) - 0.5, -0.5)
@@ -285,7 +288,8 @@ def plot_association_heatmap(
 
     fig, ax = plt.subplots(figsize=(10, 8), layout="constrained")
     sns.heatmap(
-        matrix, mask=mask, annot=annotations, fmt="", square=True,
+        matrix.rename(index=_FEATURE_LABELS, columns=_FEATURE_LABELS),
+        mask=mask, annot=annotations, fmt="", square=True,
         cbar_kws=colorbar_options, ax=ax, **color_options,
     )
     ax.collections[0].colorbar.ax.yaxis.label.set_fontsize(12)
@@ -350,6 +354,12 @@ def plot_mi_vs_spearman(
             va="top"
         )
     return fig, ax
+
+
+
+# --------------- 
+# Model
+# --------------- 
 
 
 def plot_single_feature_scores(
