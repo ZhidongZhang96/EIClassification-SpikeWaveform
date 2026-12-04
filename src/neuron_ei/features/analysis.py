@@ -44,10 +44,12 @@ def analyze_feature_discrimination(
     Returns:
         DataFrame indexed by feature name, with one row per feature.
 
-        - `u_statistic` (float): Mann–Whitney U statistic for the positive group.
-        - `auc` (float): Directional ROC AUC using increasing feature values as scores.
+        - `u_statistic` (float): Mann–Whitney U statistic for the **positive** group.
+        - `auc` (float): Direction-independent ROC AUC, the larger of the AUCs
+          obtained using increasing and decreasing feature values as scores.
+          Ranges from 0.5 to 1, or NaN if either group has no finite observations.
         - `u_p_value` (float): Two-sided Mann–Whitney permutation p-value.
-        - `t_statistic` (float): Signed Welch t statistic, positive group first.
+        - `t_statistic` (float): Signed Welch t statistic, **positive** group first.
         - `t_p_value` (float): Two-sided Welch p-value.
         - `mean_difference` (float): Positive-group mean minus negative-group mean
           in the feature's original units.
@@ -59,6 +61,7 @@ def analyze_feature_discrimination(
             not define two groups, or lack the specified positive label.
     """
     ranks = u_test_auc(features_df, labels, positive_label=positive_label)
+    ranks["auc"] = np.maximum(ranks["auc"], 1 - ranks["auc"])       # regardeless of direction
     means = t_test(features_df, labels, positive_label=positive_label)
     return pd.concat(
         [

@@ -11,7 +11,7 @@ from sklearn.feature_selection import mutual_info_regression
 from neuron_ei.features.analysis import (
     analyze_feature_associations,
     analyze_feature_discrimination,
-    mi_rho_permutation_p,
+    mi_rho_alignment,
     mutual_info,
     t_test,
     u_test_auc,
@@ -98,16 +98,20 @@ def test_holm_adjusts_only_testable_unique_pairs_within_each_measure():
         pd.testing.assert_frame_equal(adjusted, adjusted.T)
 
 
-def test_discrimination_preserves_existing_statistics_and_positive_class():
-    features = pd.DataFrame({"width": [1, 2, 0, 4, 6, 5, np.nan]})
+@pytest.mark.parametrize(("positive_label", "directional_auc"), [("PV", 1 / 9), ("PYR", 8 / 9)])
+def test_discrimination_auc_is_independent_of_positive_class(positive_label, directional_auc):
+    features = pd.DataFrame({"width": [1, 2, 4, 3, 6, 5, np.nan]})
     labels = np.array(["PV"] * 3 + ["PYR"] * 4)
-    result = analyze_feature_discrimination(features, labels, positive_label="PV")
-    u = u_test_auc(features, labels, positive_label="PV").rename(columns={"p_value": "u_p_value"})
-    t = t_test(features, labels, positive_label="PV").rename(columns={"p_value": "t_p_value"})
+    result = analyze_feature_discrimination(features, labels, positive_label=positive_label)
+    u = u_test_auc(features, labels, positive_label=positive_label)
+    t = t_test(features, labels, positive_label=positive_label)
+
+    assert u.at["width", "auc"] == pytest.approx(directional_auc)
+    assert result.at["width", "auc"] == pytest.approx(8 / 9)
+    u = u.drop(columns="auc").rename(columns={"p_value": "u_p_value"})
+    t = t.rename(columns={"p_value": "t_p_value"})
     pd.testing.assert_frame_equal(result[u.columns], u)
     pd.testing.assert_frame_equal(result[t.columns], t)
-    assert result.at["width", "auc"] == 0
-    assert result.at["width", "mean_difference"] < 0
 
 
 def test_discrimination_uses_the_exact_label_permutation_p_value_with_ties():
@@ -116,7 +120,7 @@ def test_discrimination_uses_the_exact_label_permutation_p_value_with_ties():
     result = analyze_feature_discrimination(features, labels, positive_label="PV")
 
     assert result.at["width", "u_statistic"] == 0
-    assert result.at["width", "auc"] == 0
+    assert result.at["width", "auc"] == 1
     # Two of the 20 three-versus-three assignments are as extreme as observed.
     assert result.at["width", "u_p_value"] == pytest.approx(2 / 20)
 
@@ -246,7 +250,7 @@ def test_scatter_p_value_matches_feature_label_permutations():
     expected = sum(
         value >= abs(observed) or np.isclose(value, abs(observed)) for value in permuted
     ) / 24
-    assert mi_rho_permutation_p(result) == pytest.approx(expected)
+    assert mi_rho_alignment(result)[1] == pytest.approx(expected)
 
     fig, ax = plot_mi_vs_spearman(result)
     try:
@@ -260,7 +264,7 @@ def test_scatter_p_value_matches_feature_label_permutations():
 
     incomplete = result.mi.copy()
     incomplete.iloc[0, 1] = incomplete.iloc[1, 0] = np.nan
-    assert np.isnan(mi_rho_permutation_p(replace(result, mi=incomplete)))
+    assert np.isnan(mi_rho_alignment(replace(result, mi=incomplete))[1])
 
     rng = np.random.default_rng(13)
     sampled = [
@@ -273,4 +277,4 @@ def test_scatter_p_value_matches_feature_label_permutations():
     expected_sampled = (1 + sum(
         value >= abs(observed) or np.isclose(value, abs(observed)) for value in sampled
     )) / 12
-    assert mi_rho_permutation_p(result, n_permutations=11, random_state=13) == pytest.approx(expected_sampled)
+    assert mi_rho_alignment(result, n_permutations=11, random_state=13)[1] == pytest.approx(expected_sampled)
