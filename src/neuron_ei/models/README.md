@@ -126,10 +126,10 @@ Enable any combination of the analysis switches and choose **Run All**.
 Set `LOAD_RESULTS = False` to fit from `data/proceed/<DATASET>/dataset.npz`,
 or `True` to display saved results for the selected analyses.
 
-| Switch | Analysis | Results under `out/<DATASET>/model/feature_importance/` |
+| Switch | Analysis | Results under `out/<DATASET>/` |
 | --- | --- | --- |
-| `RUN_SINGLE_FEATURES` | Observed single-feature CV | `single_feature/observed/` |
-| `RUN_SINGLE_FEATURE_PERMUTATIONS` | Dataset-wide permutation tests and matching observed scores | `single_feature/permutation/` |
+| `RUN_SINGLE_FEATURES` | Observed single-feature CV | `discrimination/model/observed/` |
+| `RUN_SINGLE_FEATURE_PERMUTATIONS` | Dataset-wide permutation tests and matching observed scores | `discrimination/model/permutation/` |
 | `RUN_COMBINATIONS` | Feature-set sweep, starting with pairs by default | `feature_set_sweep/` |
 
 The default settings use 50 observed repetitions and 100 draws when
@@ -138,7 +138,7 @@ fits pairs and larger sets. Its plots include available saved observed
 single-feature scores for the same cohort. The heatmap uses whatever subsets
 are available, and Shapley values require every nonempty subset for a model.
 Load mode also supports older single-feature exports directly under
-`single_feature/`.
+`discrimination/model/`.
 
 `SWEEP_N_JOBS` defaults to up to four workers. Each worker fits all models
 for one feature set, and results are collected in feature-set order. Set
@@ -147,8 +147,14 @@ draws.
 
 To resume an interrupted fit, rerun with `LOAD_RESULTS = False` and the same
 settings. The notebook saves completed observed repetitions and final fits in
-`.fit_cache/` under the dataset's feature-importance output directory.
-Completed permutation draws are saved in `single_feature/.null_cache/`.
+`.fit_cache/` under `out/<DATASET>/`, shared by single-feature analyses and
+feature-set sweeps. Completed permutation draws are saved in
+`discrimination/model/.null_cache/`.
+
+Feature extraction saves `waveform_features.csv`, `n_obs.csv`,
+`run_metadata.json`, and `distribution.png` at the dataset output root.
+Association tables and figures use `interrelation/`; U-test tables and
+figures use `discrimination/`. Existing `bp/` backups retain their original layout.
 
 For plots from a saved single-feature evaluation, pass `single_feature_repetition_scores.csv` to
 `plot_single_feature_scores` in [plot.py](../features/plot.py). Each plot
@@ -160,7 +166,7 @@ import pandas as pd
 from neuron_ei.features.plot import plot_single_feature_scores
 
 scores = pd.read_csv(
-    "out/M1/model/feature_importance/single_feature/observed/single_feature_repetition_scores.csv"
+    "out/M1/discrimination/model/observed/single_feature_repetition_scores.csv"
 )
 fig, ax = plot_single_feature_scores(
     scores, metric="balanced_accuracy", dataset_name="M1"
