@@ -130,20 +130,27 @@ or `True` to display saved results for the selected analyses.
 | --- | --- | --- |
 | `RUN_SINGLE_FEATURES` | Observed single-feature CV | `single_feature/observed/` |
 | `RUN_SINGLE_FEATURE_PERMUTATIONS` | Dataset-wide permutation tests and matching observed scores | `single_feature/permutation/` |
-| `RUN_COMBINATIONS` | Feature-set sweep, including single features by default | `feature_set_sweep/` |
+| `RUN_COMBINATIONS` | Feature-set sweep, starting with pairs by default | `feature_set_sweep/` |
 
 The default settings use 50 observed repetitions and 100 draws when
-permutation tests are enabled. Use `SWEEP_MIN_FEATURES = 2` to limit the
-sweep to pairs and larger sets. Shapley values require a complete sweep
-including single features. Load mode also supports the older single-feature
-exports directly under `single_feature/`.
+permutation tests are enabled. With `SWEEP_MIN_FEATURES = 2`, the sweep
+fits pairs and larger sets. Its plots include available saved observed
+single-feature scores for the same cohort. The heatmap uses whatever subsets
+are available, and Shapley values require every nonempty subset for a model.
+Load mode also supports older single-feature exports directly under
+`single_feature/`.
+
+`SWEEP_N_JOBS` defaults to up to four workers. Each worker fits all models
+for one feature set, and results are collected in feature-set order. Set
+`SWEEP_N_JOBS = 1` for serial sweeps. `N_JOBS` controls parallel permutation
+draws.
 
 To resume an interrupted fit, rerun with `LOAD_RESULTS = False` and the same
 settings. The notebook saves completed observed repetitions and final fits in
 `.fit_cache/` under the dataset's feature-importance output directory.
 Completed permutation draws are saved in `single_feature/.null_cache/`.
 
-For plots from a saved sweep, pass `repetition_scores.csv` to
+For plots from a saved single-feature evaluation, pass `single_feature_repetition_scores.csv` to
 `plot_single_feature_scores` in [plot.py](../features/plot.py). Each plot
 shows the overall mean as a diamond with horizontal bars spanning ±1 sample SD.
 The summary uses the sample SD across repetition means to describe split sensitivity.
@@ -152,7 +159,9 @@ The summary uses the sample SD across repetition means to describe split sensiti
 import pandas as pd
 from neuron_ei.features.plot import plot_single_feature_scores
 
-scores = pd.read_csv("out/M1/model/feature_importance/feature_set_sweep/repetition_scores.csv")
+scores = pd.read_csv(
+    "out/M1/model/feature_importance/single_feature/observed/single_feature_repetition_scores.csv"
+)
 fig, ax = plot_single_feature_scores(
     scores, metric="balanced_accuracy", dataset_name="M1"
 )

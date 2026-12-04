@@ -485,7 +485,7 @@ def plot_feature_subset_performance(scores: pd.DataFrame, *, dataset_name: str) 
     model_names = scores["model"].unique()
     models = [m for m in _MODEL_STYLES if m in model_names] + sorted(set(model_names).difference(_MODEL_STYLES))
 
-    fig = plt.figure(figsize=(13, 5.75), layout="constrained")
+    fig = plt.figure(figsize=(18, 5.75), layout="constrained")
     grid = fig.add_gridspec(3, 2, height_ratios=[len(features), len(models), len(models)],
                             width_ratios=[50, 1], wspace=0.02)
     axes = [fig.add_subplot(grid[i, 0]) for i in range(3)]
