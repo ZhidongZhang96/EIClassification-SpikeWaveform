@@ -21,6 +21,7 @@ from neuron_ei.features.plot import (
     plot_feature_discrimination_auc,
     plot_matrix,
     plot_mi_vs_spearman,
+    plot_single_feature_scores,
 )
 
 
@@ -152,6 +153,52 @@ def test_auc_plot_places_significance_stars_at_bar_ends(datasets):
         for label, (bar, _) in zip(annotated, expected_annotations, strict=True):
             assert label.xy == pytest.approx((bar.get_x() + bar.get_width(), bar.get_y() + bar.get_height() / 2))
             assert label.xyann[0] > 0
+    finally:
+        plt.close(fig)
+
+
+def test_single_feature_plot_draws_gridlines_between_feature_labels():
+    scores = pd.DataFrame({
+        "feature_set": ["duration_ms", "width_ms", "amplitude"],
+        "model": "logistic_regression",
+        "n_features": 1,
+        "outer_fold": 1,
+        "roc_auc": [0.8, 0.9, 0.7],
+    })
+    fig, ax = plot_single_feature_scores(scores, metric="roc_auc", dataset_name="R1")
+    try:
+        fig.canvas.draw()
+        np.testing.assert_array_equal(ax.get_yticks(), [0, 1, 2])
+        assert not any(line.get_visible() for line in ax.get_ygridlines())
+        separators = [
+            tick.get_loc() for tick in ax.yaxis.get_minor_ticks() if tick.gridline.get_visible()
+        ]
+        np.testing.assert_array_equal(separators, [0.5, 1.5])
+    finally:
+        plt.close(fig)
+
+
+def test_single_feature_plot_shows_u_auc_as_points_alongside_cv_scores():
+    scores = pd.DataFrame({
+        "feature_set": ["duration_ms", "duration_ms", "width_ms", "width_ms"],
+        "model": "logistic_regression",
+        "n_features": 1,
+        "repetition": [1, 2, 1, 2],
+        "roc_auc": [0.7, 0.9, 0.8, 1.0],
+    })
+    reference = pd.Series({"width_ms": 0.88, "duration_ms": 0.77, "amplitude": np.nan})
+    fig, ax = plot_single_feature_scores(
+        scores, metric="roc_auc", dataset_name="R1", u_test_auc=reference, marker="o",
+    )
+    try:
+        assert ax.get_xlabel() == "ROC AUC"
+        assert [label.get_text() for label in ax.get_yticklabels()] == ["Duration", "Width"]
+        u_points = next(line for line in ax.lines if line.get_label() == "Mann–Whitney U (model-free)")
+        np.testing.assert_allclose(u_points.get_xdata(), [0.88, 0.77])
+        np.testing.assert_allclose(np.diff(u_points.get_ydata()), [-1])
+        model_errorbar, = ax.containers
+        assert model_errorbar.lines[0].get_marker() == "o"
+        np.testing.assert_allclose(model_errorbar.lines[0].get_xdata(orig=False), [0.8, 0.9])
     finally:
         plt.close(fig)
 

@@ -368,6 +368,8 @@ def plot_single_feature_scores(
     metric: Literal["roc_auc", "balanced_accuracy"],
     dataset_name: str,
     null_scores: pd.DataFrame | None = None,
+    u_test_auc: pd.Series | None = None,
+    marker: str = "D",
 ) -> tuple[Figure, Axes]:
     """Plot mean single-feature scores with horizontal sample SD bars.
 
@@ -398,15 +400,24 @@ def plot_single_feature_scores(
             - `model` (str): Model identifier.
             - `<metric>` (float): Permuted-label score for the selected metric.
 
+        u_test_auc: Optional direction-independent Mann–Whitney ROC AUC, with
+            one value in [0.5, 1] per feature name. Missing values are omitted.
+            The reference is plotted as points without error bars.
+        marker: Matplotlib marker for the model means.
+
     Returns:
         The Matplotlib figure and axes.
 
     Raises:
-        ValueError: If the table contains no one-feature results.
+        ValueError: If the table contains no one-feature results or the
+            Mann–Whitney reference is supplied for a metric other than ROC AUC.
     """
     single = fold_scores.loc[fold_scores["n_features"].eq(1)]
     if single.empty:
         raise ValueError("At least one single-feature result is required.")
+    if u_test_auc is not None and metric != "roc_auc":
+        raise ValueError("The Mann–Whitney reference requires metric='roc_auc'.")
+    reference = u_test_auc.dropna() if u_test_auc is not None else pd.Series(dtype=float)
 
     repeated = "repetition" in single
     observation = "repetition" if repeated else "outer_fold"
@@ -414,12 +425,14 @@ def plot_single_feature_scores(
         single = single.groupby(
             ["feature_set", "model", observation], as_index=False, sort=False
         )[metric].mean()
-    features = single["feature_set"].unique()
+    features = pd.Index(single["feature_set"].unique()).union(reference.index, sort=False)
     feature_positions = {feature: position for position, feature in enumerate(features)}
     by_model = {name: rows for name, rows in single.groupby("model", sort=False)}
     model_order = {model: index for index, model in enumerate(_MODEL_STYLES)}
     models = sorted(by_model, key=lambda model: model_order.get(model, len(model_order)))
-    offsets = np.linspace(-0.28, 0.28, len(models)) if len(models) > 1 else [0.0]
+    reference_count = int(not reference.empty)
+    series_count = len(models) + reference_count
+    offsets = np.linspace(-0.28, 0.28, series_count) if series_count > 1 else [0.0]
     fig, ax = plt.subplots(
         figsize=(9.6, max(3.7, 0.54 * len(features) + 1.3)), layout="constrained",
     )
@@ -436,7 +449,14 @@ def plot_single_feature_scores(
         null_marker = dict(marker="o", markersize=3,
                            markerfacecolor="0.35", markeredgecolor="0.35")
     model_handles = []
-    for model_index, (model, offset) in enumerate(zip(models, offsets, strict=True)):
+    if not reference.empty:
+        reference_points, = ax.plot(
+            reference, reference.index.map(feature_positions) + offsets[0],
+            marker="o", linestyle="none", color="#333333", markersize=5,
+            label="Mann–Whitney U (model-free)", zorder=3,
+        )
+        model_handles.append(reference_points)
+    for model_index, (model, offset) in enumerate(zip(models, offsets[reference_count:], strict=True)):
         label, color = _MODEL_STYLES.get(model, (model, f"C{model_index % 10}"))
         scores = by_model[model].groupby("feature_set", sort=False)[metric]
         means = scores.mean()
@@ -450,7 +470,7 @@ def plot_single_feature_scores(
             ax.plot(baseline["mean"], positions, linestyle="none", zorder=2.5, **null_marker)
         ax.errorbar(
             means, positions, xerr=scores.std(),
-            fmt="D", linestyle="none", color=color, markersize=5,
+            fmt=marker, linestyle="none", color=color, markersize=5,
             markeredgecolor="#202020", markeredgewidth=0.7,
             capsize=3, elinewidth=1.3, zorder=3,
         )
@@ -466,17 +486,20 @@ def plot_single_feature_scores(
         list(feature_positions.values()),
         [_FEATURE_LABELS.get(feature, feature) for feature in features],
     )
+    ax.set_yticks(np.arange(len(features) - 1) + 0.5, minor=True)
+    ax.tick_params(axis="y", which="minor", length=0)
     ax.set_ylim(len(features) - 0.48, -0.52)
-    ax.set_xlabel(f"Held-out {_METRIC_LABELS[metric]}")
+    ax.set_xlabel(f"Held-out {_METRIC_LABELS[metric]}" if reference.empty else "ROC AUC")
     ax.set_title(f"{dataset_name} single-feature discrimination", loc="left", pad=9)
     ax.set_axisbelow(True)
-    ax.grid(axis="y", color="0.92", linewidth=0.7)
+    ax.yaxis.grid(False, which="major")
+    ax.yaxis.grid(True, which="minor", color="0.88", linewidth=0.7)
 
     count = single[observation].nunique()
     unit = "repetitions" if repeated else "folds"
     marks = [
         Line2D([], [], color="none", label=" "),
-        Line2D([], [], marker="D", color="0.35", markersize=5,
+        Line2D([], [], marker=marker, color="0.35", markersize=5,
                label=f"Mean ± 1 SD\n({count} {unit})"),
         chance,
     ]
