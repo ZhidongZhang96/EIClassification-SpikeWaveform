@@ -178,6 +178,31 @@ def test_single_feature_plot_draws_gridlines_between_feature_labels():
         plt.close(fig)
 
 
+def test_single_feature_plot_keeps_blank_rows_in_shared_feature_order():
+    scores = pd.DataFrame({
+        "feature_set": ["duration_ms", "width_ms", "duration_ms", "width_ms"],
+        "model": "logistic_regression",
+        "n_features": 1,
+        "repetition": [1, 1, 2, 2],
+        "roc_auc": [0.8, 0.9, 0.8, 0.9],
+    })
+    reference = pd.Series({"width_ms": 0.87, "rep_time_ms": np.nan})
+    fig, ax = plot_single_feature_scores(
+        scores, metric="roc_auc", dataset_name="R1", u_test_auc=reference,
+        feature_order=["width_ms", "rep_time_ms", "duration_ms", "end_slope"],
+    )
+    try:
+        assert [label.get_text() for label in ax.get_yticklabels()] == [
+            "Width", "Rep. time", "Duration", "End-slope",
+        ]
+        model_errorbar, = ax.containers
+        np.testing.assert_array_equal(np.rint(model_errorbar.lines[0].get_ydata(orig=False)), [2, 0])
+        u_points = next(line for line in ax.lines if line.get_label() == "Mann–Whitney U (model-free)")
+        np.testing.assert_array_equal(np.rint(u_points.get_ydata(orig=False)), [0])
+    finally:
+        plt.close(fig)
+
+
 def test_single_feature_plot_shows_u_auc_as_points_alongside_cv_scores():
     scores = pd.DataFrame({
         "feature_set": ["duration_ms", "duration_ms", "width_ms", "width_ms"],
@@ -199,6 +224,36 @@ def test_single_feature_plot_shows_u_auc_as_points_alongside_cv_scores():
         model_errorbar, = ax.containers
         assert model_errorbar.lines[0].get_marker() == "o"
         np.testing.assert_allclose(model_errorbar.lines[0].get_xdata(orig=False), [0.8, 0.9])
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("with_scores", [True, False])
+def test_single_feature_plot_draws_only_available_permutation_scores(with_scores):
+    observed = pd.DataFrame({
+        "feature_set": ["duration_ms", "duration_ms", "width_ms", "width_ms"],
+        "model": ["logistic_regression", "logistic_regression", "svm", "svm"],
+        "n_features": 1,
+        "repetition": [1, 2, 1, 2],
+        "roc_auc": [0.7, 0.9, 0.8, 1.0],
+    })
+    permutations = pd.DataFrame({
+        "feature_set": ["duration_ms", "duration_ms"],
+        "model": "logistic_regression",
+        "roc_auc": [0.4, 0.6],
+    })
+    fig, ax = plot_single_feature_scores(
+        observed, metric="roc_auc", dataset_name="M1",
+        null_scores=permutations if with_scores else permutations.iloc[:0],
+    )
+    try:
+        bands = [collection for collection in ax.collections if collection.get_linewidths()[0] == 5]
+        assert len(bands) == int(with_scores)
+        assert len(ax.containers) == 2
+        legend = [label.get_text() for label in ax.get_legend().get_texts()]
+        assert any("Permutation mean" in label for label in legend) == with_scores
+        if with_scores:
+            np.testing.assert_allclose(bands[0].get_segments()[0][:, 0], [0.405, 0.595])
     finally:
         plt.close(fig)
 

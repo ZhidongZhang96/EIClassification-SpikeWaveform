@@ -153,7 +153,7 @@ feature-set sweeps. Completed permutation draws are saved in
 
 Feature extraction saves `waveform_features.csv`, `n_obs.csv`,
 `run_metadata.json`, and `distribution.png` at the dataset output root.
-Association tables and figures use `interrelation/`; U-test tables and
+Association tables and figures use `associaton/`; U-test tables and
 figures use `discrimination/`. Existing `bp/` backups retain their original layout.
 
 For plots from a saved single-feature evaluation, pass `single_feature_repetition_scores.csv` to

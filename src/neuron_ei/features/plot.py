@@ -13,7 +13,7 @@ from matplotlib.lines import Line2D
 from scipy.stats import linregress
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from neuron_ei.features.analysis import FeatureAssociations
 
@@ -369,7 +369,8 @@ def plot_single_feature_scores(
     dataset_name: str,
     null_scores: pd.DataFrame | None = None,
     u_test_auc: pd.Series | None = None,
-    marker: str = "D",
+    marker: str = "o",
+    feature_order: Sequence[str] | None = None,
 ) -> tuple[Figure, Axes]:
     """Plot mean single-feature scores with horizontal sample SD bars.
 
@@ -395,6 +396,7 @@ def plot_single_feature_scores(
         dataset_name: Dataset label for the figure title.
         null_scores: Optional table of mean outer-CV scores for individual
             permutations. The gray bands span the 2.5th to 97.5th percentiles.
+            Only observed model–feature pairs with permutation scores get bands.
 
             - `feature_set` (str): Single predictor name.
             - `model` (str): Model identifier.
@@ -404,6 +406,9 @@ def plot_single_feature_scores(
             one value in [0.5, 1] per feature name. Missing values are omitted.
             The reference is plotted as points without error bars.
         marker: Matplotlib marker for the model means.
+        feature_order: Optional sequence of feature names in display order.
+            Features without scores retain empty rows. Any scored features
+            outside this sequence are appended in their observed order.
 
     Returns:
         The Matplotlib figure and axes.
@@ -426,6 +431,8 @@ def plot_single_feature_scores(
             ["feature_set", "model", observation], as_index=False, sort=False
         )[metric].mean()
     features = pd.Index(single["feature_set"].unique()).union(reference.index, sort=False)
+    if feature_order is not None:
+        features = pd.Index(feature_order).unique().union(features, sort=False)
     feature_positions = {feature: position for position, feature in enumerate(features)}
     by_model = {name: rows for name, rows in single.groupby("model", sort=False)}
     model_order = {model: index for index, model in enumerate(_MODEL_STYLES)}
@@ -437,14 +444,17 @@ def plot_single_feature_scores(
         figsize=(9.6, max(3.7, 0.54 * len(features) + 1.3)), layout="constrained",
     )
     lower_limit = min(0.5, single[metric].min())
+    null_stats = pd.DataFrame()
     if null_scores is not None:
+        observed_pairs = pd.MultiIndex.from_frame(single[["model", "feature_set"]].drop_duplicates())
         null_stats = null_scores.groupby(["model", "feature_set"])[metric].agg(
             mean="mean",
             lower=lambda scores: scores.quantile(0.025),
             upper=lambda scores: scores.quantile(0.975),
-        )
+        ).reindex(observed_pairs).dropna()
+    if not null_stats.empty:
         lower_limit = min(lower_limit, null_stats["lower"].min())
-        null_band_color = "0.78"
+        null_band_color = "0.85"
         null_band_width = 5
         null_marker = dict(marker="o", markersize=3,
                            markerfacecolor="0.35", markeredgecolor="0.35")
@@ -461,13 +471,16 @@ def plot_single_feature_scores(
         scores = by_model[model].groupby("feature_set", sort=False)[metric]
         means = scores.mean()
         positions = means.index.map(feature_positions) + offset
-        if null_scores is not None:
-            baseline = null_stats.loc[model].loc[means.index]
-            ax.hlines(
-                positions, baseline["lower"], baseline["upper"],
-                colors=null_band_color, linewidths=null_band_width, zorder=2,
-            )
-            ax.plot(baseline["mean"], positions, linestyle="none", zorder=2.5, **null_marker)
+        if not null_stats.empty:
+            model_pairs = pd.MultiIndex.from_product([[model], means.index])
+            baseline = null_stats.reindex(model_pairs).dropna()
+            if not baseline.empty:
+                baseline_positions = baseline.index.get_level_values(1).map(feature_positions) + offset
+                ax.hlines(
+                    baseline_positions, baseline["lower"], baseline["upper"],
+                    colors=null_band_color, linewidths=null_band_width, zorder=2,
+                )
+                ax.plot(baseline["mean"], baseline_positions, linestyle="none", zorder=2.5, **null_marker)
         ax.errorbar(
             means, positions, xerr=scores.std(),
             fmt=marker, linestyle="none", color=color, markersize=5,
@@ -503,7 +516,7 @@ def plot_single_feature_scores(
                label=f"Mean ± 1 SD\n({count} {unit})"),
         chance,
     ]
-    if null_scores is not None:
+    if not null_stats.empty:
         marks.insert(-1, Line2D(
             [], [], color=null_band_color, linewidth=null_band_width,
             label="Permutation mean\n(central 95% range)", **null_marker,
