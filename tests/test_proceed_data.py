@@ -60,9 +60,9 @@ def cohort_sources(monkeypatch, tmp_path):
 @pytest.mark.parametrize(
     ("dataset_id", "source_index", "rows", "ids", "labels", "prepared_rate"),
     [
-        ("R1", 0, [0, 2], ["s1_1", "s1_2"], ["PYR", "PV"], 1_000_000),
-        ("R2", 0, [1, 3], ["s2_1", "s2_2"], ["PV", "PYR"], 1_000_000),
-        ("M1", 1, [0, 1], ["ACORN:0", "ACORN:1"], ["INT", "PTN"], 1_000_000),
+        ("R1-NC", 0, [0, 2], ["s1_1", "s1_2"], ["PYR", "PV"], 1_000_000),
+        ("R1-HC", 0, [1, 3], ["s2_1", "s2_2"], ["PV", "PYR"], 1_000_000),
+        ("M1-NC", 1, [0, 1], ["ACORN:0", "ACORN:1"], ["INT", "PTN"], 1_000_000),
     ],
 )
 def test_saved_cohort_matches_preparation_and_loads_without_raw_settings(
@@ -114,12 +114,12 @@ def test_spike_times_follow_selected_units_and_round_trip_without_pickle(cohort_
     raw["has_spike_times"] = [True, False, True, True]
     raw["spike_times_s"] = [np.array([.125, .375]), np.nan, np.array([3.5]), np.array([])]
 
-    path = load_data.build_proceed_dataset("R2")
+    path = load_data.build_proceed_dataset("R1-HC")
     with np.load(path, allow_pickle=False) as artifact:
         for key in artifact.files:
             assert not artifact[key].dtype.hasobject
 
-    dataset = load_data.load_proceed_dataset("R2")
+    dataset = load_data.load_proceed_dataset("R1-HC")
     assert dataset["unit_id"].tolist() == ["s1_1", "s2_1", "s2_2"]
     assert dataset["label_group"].tolist() == ["E", "I", "E"]
     assert (dataset["num_E"], dataset["num_I"]) == (2, 1)
@@ -145,11 +145,11 @@ def test_cohort_matches_any_mapped_region_in_source_order(
     raw["region_area"] = ["Hippocampus", "Superior colliculus", "Visual cortex", "Hippocampus"]
     raw["region_group"] = ["Hippocampus", "Midbrain", "Neocortex", "Hippocampus"]
     monkeypatch.setitem(
-        load_data.DATASETS, "R1", ("Sukman2022", (region_key, included_regions))
+        load_data.DATASETS, "R1-NC", ("Sukman2022", (region_key, included_regions))
     )
 
-    load_data.build_proceed_dataset("R1")
-    dataset = load_data.load_proceed_dataset("R1")
+    load_data.build_proceed_dataset("R1-NC")
+    dataset = load_data.load_proceed_dataset("R1-NC")
 
     assert dataset["unit_id"].tolist() == ["s1_1", "s1_2", "s2_2"]
     assert dataset["regions"].tolist() == ["CA3", "VISp", "CA1"]
@@ -157,11 +157,11 @@ def test_cohort_matches_any_mapped_region_in_source_order(
 
 
 def test_prepared_artifact_without_spike_fields_reports_unavailable(cohort_sources, tmp_path):
-    path = tmp_path / "M1" / "dataset.npz"
+    path = tmp_path / "M1-NC" / "dataset.npz"
     path.parent.mkdir()
-    np.savez_compressed(path, metadata='{"dataset_id": "M1"}', labels=["PTN", "INT"])
+    np.savez_compressed(path, metadata='{"dataset_id": "M1-NC"}', labels=["PTN", "INT"])
 
-    dataset = load_data.load_proceed_dataset("M1")
+    dataset = load_data.load_proceed_dataset("M1-NC")
 
     assert dataset["has_spike_times"].tolist() == [False, False]
     assert all(np.isnan(times) for times in dataset["spike_times_s"])
@@ -176,28 +176,28 @@ def test_build_rejects_unclassified_units_in_selected_cohort(cohort_sources, tmp
     raw["labels"][1] = "Untagged"
     raw["label_group"][1] = "Unknown"
 
-    load_data.build_proceed_dataset("R1")
-    with pytest.raises(ValueError, match="R2.*Untagged"):
-        load_data.build_proceed_dataset("R2")
-    assert not (tmp_path / "R2" / "dataset.npz").exists()
+    load_data.build_proceed_dataset("R1-NC")
+    with pytest.raises(ValueError, match="R1-HC.*Untagged"):
+        load_data.build_proceed_dataset("R1-HC")
+    assert not (tmp_path / "R1-HC" / "dataset.npz").exists()
 
 
 def test_missing_artifact_names_path_and_build_command(cohort_sources, tmp_path):
     with pytest.raises(FileNotFoundError) as error:
-        load_data.load_proceed_dataset("R1")
+        load_data.load_proceed_dataset("R1-NC")
 
-    assert str(tmp_path / "R1" / "dataset.npz") in str(error.value)
-    assert 'build_proceed_dataset("R1")' in str(error.value)
+    assert str(tmp_path / "R1-NC" / "dataset.npz") in str(error.value)
+    assert 'build_proceed_dataset("R1-NC")' in str(error.value)
 
 
 def test_rebuild_keeps_previous_artifact_until_write_succeeds(monkeypatch, cohort_sources):
-    load_data.build_proceed_dataset("R1")
-    artifact_id = load_data.load_proceed_dataset("R1")["artifact_id"]
+    load_data.build_proceed_dataset("R1-NC")
+    artifact_id = load_data.load_proceed_dataset("R1-NC")["artifact_id"]
     raw, _ = cohort_sources
     raw["originalWF"][0, 6] = -2
 
     with pytest.raises(FileExistsError):
-        load_data.build_proceed_dataset("R1")
+        load_data.build_proceed_dataset("R1-NC")
 
     def fail_write(path, **arrays):
         path.write_bytes(b"partial write")
@@ -206,8 +206,8 @@ def test_rebuild_keeps_previous_artifact_until_write_succeeds(monkeypatch, cohor
     with monkeypatch.context() as patch:
         patch.setattr(load_data.np, "savez_compressed", fail_write)
         with pytest.raises(OSError, match="simulated write failure"):
-            load_data.build_proceed_dataset("R1", overwrite=True)
+            load_data.build_proceed_dataset("R1-NC", overwrite=True)
 
-    assert load_data.load_proceed_dataset("R1")["artifact_id"] == artifact_id
-    load_data.build_proceed_dataset("R1", overwrite=True)
-    assert load_data.load_proceed_dataset("R1")["artifact_id"] != artifact_id
+    assert load_data.load_proceed_dataset("R1-NC")["artifact_id"] == artifact_id
+    load_data.build_proceed_dataset("R1-NC", overwrite=True)
+    assert load_data.load_proceed_dataset("R1-NC")["artifact_id"] != artifact_id

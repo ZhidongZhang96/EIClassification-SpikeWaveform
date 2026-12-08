@@ -120,8 +120,8 @@ From the repository root, run the focused checks with
 ## Waveform feature-set comparison
 
 Open [feature_model_analysis.ipynb](../../notebooks/feature_model_analysis.ipynb) in the
-`ei-classification` environment and choose `R1` (Sukman neocortex),
-`R2` (Sukman CA1), `M1` (ACORN M1/SMA), or `M2` (Su visual cortex).
+`ei-classification` environment and choose `R1-NC` (Sukman neocortex),
+`R1-HC` (Sukman CA1), `M1-NC` (ACORN M1/SMA), or `M2-NC` (Su visual cortex).
 Enable any combination of the analysis switches and choose **Run All**.
 Set `LOAD_RESULTS = False` to fit from `data/proceed/<DATASET>/dataset.npz`,
 or `True` to display saved results for the selected analyses.
@@ -166,10 +166,10 @@ import pandas as pd
 from neuron_ei.features.plot import plot_single_feature_scores
 
 scores = pd.read_csv(
-    "out/M1/discrimination/model/observed/single_feature_repetition_scores.csv"
+    "out/M1-NC/discrimination/model/observed/single_feature_repetition_scores.csv"
 )
 fig, ax = plot_single_feature_scores(
-    scores, metric="balanced_accuracy", dataset_name="M1"
+    scores, metric="balanced_accuracy", dataset_name="M1-NC"
 )
 ```
 

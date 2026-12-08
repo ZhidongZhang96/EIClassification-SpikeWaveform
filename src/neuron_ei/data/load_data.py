@@ -25,10 +25,10 @@ SETTINGS = {
 
 # Each entry gives the source and an optional (region field, included regions) filter.
 DATASETS = {
-    "M1": ("ACORN", ("region_area", ("Motor cortex",))),
-    "M2": ("Su2026", ("region_area", ("Visual cortex",))),
-    "R1": ("Sukman2022", ("region_group", ("Neocortex",))),
-    "R2": ("Sukman2022", ("region_area", ("Hippocampus",))),
+    "M1-NC": ("ACORN", ("region_area", ("Motor cortex",))),
+    "M2-NC": ("Su2026", ("region_area", ("Visual cortex",))),
+    "R1-NC": ("Sukman2022", ("region_group", ("Neocortex",))),
+    "R1-HC": ("Sukman2022", ("region_area", ("Hippocampus",))),
 }
 
 
@@ -91,7 +91,7 @@ def build_proceed_dataset(dataset_id: str, *, overwrite: bool = False) -> Path:
     and mapped annotations, plus available spike times in source-clock seconds.
 
     Args:
-        dataset_id: Cohort ID in `DATASETS`, such as `R1` or `M1`.
+        dataset_id: Cohort ID in `DATASETS`, such as `R1-NC` or `M1-NC`.
         overwrite: If true, replace the existing artifact after a successful write.
 
     Returns:
@@ -169,7 +169,7 @@ def load_proceed_dataset(dataset_id: str) -> PreparedDataset:
     """Load a prepared cohort from its NPZ file.
 
     Args:
-        dataset_id: Cohort ID in `DATASETS`, such as `R1` or `M1`.
+        dataset_id: Cohort ID in `DATASETS`, such as `R1-NC` or `M1-NC`.
 
     Returns:
         A flat dictionary with the fields below. All per-unit arrays follow

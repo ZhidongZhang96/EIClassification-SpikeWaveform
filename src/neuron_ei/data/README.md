@@ -6,8 +6,8 @@
 from neuron_ei.data import build_proceed_dataset, load_dataset, load_proceed_dataset
 
 raw = load_dataset("CellExplorer", "raw")
-build_proceed_dataset("R1")  # Once, with the raw release available.
-prepared = load_proceed_dataset("R1")
+build_proceed_dataset("R1-NC")  # Once, with the raw release available.
+prepared = load_proceed_dataset("R1-NC")
 ```
 
 The builder returns the path to `data/proceed/<dataset_id>/dataset.npz`. The
@@ -20,10 +20,10 @@ the output fields, including spike-time availability. [load_data.py](load_data.p
 
 | ID | Source | Species | Region | Units | Spike trains in new builds |
 | --- | --- | --- | --- | --- | --- |
-| `R1` | Sukman2022 | Mouse | Neocortex | 63 (34 PYR, 29 PV) | 0 |
-| `R2` | Sukman2022 | Mouse | Hippocampal CA1 | 449 (377 PYR, 72 PV) | 5 |
-| `M1` | ACORN | Macaque | Motor cortex (M1/SMA) | 87 (65 PTN, 22 INT) | 0 |
-| `M2` | Su2026 | Macaque | Visual cortex (V4) | 106 (50 E, 56 I) | 106 |
+| `R1-NC` | Sukman2022 | Mouse | Neocortex | 63 (34 PYR, 29 PV) | 0 |
+| `R1-HC` | Sukman2022 | Mouse | Hippocampal CA1 | 449 (377 PYR, 72 PV) | 5 |
+| `M1-NC` | ACORN | Macaque | Motor cortex (M1/SMA) | 87 (65 PTN, 22 INT) | 0 |
+| `M2-NC` | Su2026 | Macaque | Visual cortex (V4) | 106 (50 E, 56 I) | 106 |
 
 `SETTINGS` registers raw sources and their preparation recipes. `DATASETS`
 registers cohorts. A filter such as

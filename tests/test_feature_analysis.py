@@ -131,17 +131,17 @@ def test_discrimination_uses_the_exact_label_permutation_p_value_with_ties():
     assert result.at["width", "u_p_value"] == pytest.approx(2 / 20)
 
 
-@pytest.mark.parametrize("datasets", [["R1"], ["R1", "M2"]])
+@pytest.mark.parametrize("datasets", [["R1-NC"], ["R1-NC", "M2-NC"]])
 def test_auc_plot_places_significance_stars_at_bar_ends(datasets):
     features = ["duration_ms", "width_ms", "re_slope", "amplitude", "end_slope"]
     auc = pd.DataFrame({dataset: [0.8, 0.9, 0.7, 0.6, np.nan] for dataset in datasets}, index=features)
     p_values = pd.DataFrame({
-        "R1": [0.0005, 0.001, 0.01, 0.05, 0.0005],
-        "M2": [0.05, 0.03, 0.05, 0.004, 0.0005],
+        "R1-NC": [0.0005, 0.001, 0.01, 0.05, 0.0005],
+        "M2-NC": [0.05, 0.03, 0.05, 0.004, 0.0005],
     }, index=features)
-    expected = {"R1": [(0, "***"), (1, "**"), (2, "*")], "M2": [(1, "*"), (3, "**")]}
+    expected = {"R1-NC": [(0, "***"), (1, "**"), (2, "*")], "M2-NC": [(1, "*"), (3, "**")]}
     fig, ax = plot_feature_discrimination_auc(
-        auc, p_values[datasets], {"R1": "tab:blue", "M2": "tab:green"}, title="Test",
+        auc, p_values[datasets], {"R1-NC": "tab:blue", "M2-NC": "tab:green"}, title="Test",
     )
     try:
         annotated = [label for label in ax.texts
@@ -165,7 +165,7 @@ def test_single_feature_plot_draws_gridlines_between_feature_labels():
         "outer_fold": 1,
         "roc_auc": [0.8, 0.9, 0.7],
     })
-    fig, ax = plot_single_feature_scores(scores, metric="roc_auc", dataset_name="R1")
+    fig, ax = plot_single_feature_scores(scores, metric="roc_auc", dataset_name="R1-NC")
     try:
         fig.canvas.draw()
         np.testing.assert_array_equal(ax.get_yticks(), [0, 1, 2])
@@ -188,7 +188,7 @@ def test_single_feature_plot_keeps_blank_rows_in_shared_feature_order():
     })
     reference = pd.Series({"width_ms": 0.87, "rep_time_ms": np.nan})
     fig, ax = plot_single_feature_scores(
-        scores, metric="roc_auc", dataset_name="R1", u_test_auc=reference,
+        scores, metric="roc_auc", dataset_name="R1-NC", u_test_auc=reference,
         feature_order=["width_ms", "rep_time_ms", "duration_ms", "end_slope"],
     )
     try:
@@ -213,7 +213,7 @@ def test_single_feature_plot_shows_u_auc_as_points_alongside_cv_scores():
     })
     reference = pd.Series({"width_ms": 0.88, "duration_ms": 0.77, "amplitude": np.nan})
     fig, ax = plot_single_feature_scores(
-        scores, metric="roc_auc", dataset_name="R1", u_test_auc=reference, marker="o",
+        scores, metric="roc_auc", dataset_name="R1-NC", u_test_auc=reference, marker="o",
     )
     try:
         assert ax.get_xlabel() == "ROC AUC"
@@ -243,7 +243,7 @@ def test_single_feature_plot_draws_only_available_permutation_scores(with_scores
         "roc_auc": [0.4, 0.6],
     })
     fig, ax = plot_single_feature_scores(
-        observed, metric="roc_auc", dataset_name="M1",
+        observed, metric="roc_auc", dataset_name="M1-NC",
         null_scores=permutations if with_scores else permutations.iloc[:0],
     )
     try:

@@ -1,0 +1,43 @@
+{
+  "dataset": "R1-HC",
+  "source": "Sukman2022",
+  "data_source": "data/raw/Rodent/Sukman & Stark, 2022",
+  "artifact_id": "2c62737fc2f79d2fc89394c4968796818d27a0df01b70b48d1362c17085c85d0",
+  "n_units": 449,
+  "n_features": 6,
+  "positive_label": "PYR",
+  "label_counts": {
+    "PYR": 377,
+    "PV": 72
+  },
+  "waveform_preparation": {
+    "source_field": "originalWF",
+    "native_fs_hz": 20000,
+    "prepared_fs_hz": 100000,
+    "func": "median",
+    "upsampling_factor": 5,
+    "baseline_windows_ms": [
+      [
+        null,
+        0.1
+      ],
+      [
+        1.5,
+        null
+      ]
+    ]
+  },
+  "pairwise_inference": {
+    "n_permutations": 10000,
+    "seed": 0,
+    "p_adjust": null,
+    "shuffle": "Pooled neuron-level feature pairing",
+    "mutual_information_unit": "bits"
+  },
+  "mi_vs_absolute_spearman_alignment": {
+    "n_pairs": 15,
+    "spearman_rho": 0.7392857142857143,
+    "p_value": 0.002777777777777778,
+    "p_method": "Two-sided feature-label permutation of the MI matrix"
+  }
+}

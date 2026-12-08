@@ -51,8 +51,8 @@ for Python use and verify only the retained classification external scripts.
 ```python
 from neuron_ei.data import build_proceed_dataset, load_proceed_dataset
 
-build_proceed_dataset("R1")
-dataset = load_proceed_dataset("R1")
+build_proceed_dataset("R1-NC")
+dataset = load_proceed_dataset("R1-NC")
 ```
 
 A proceed data directory should have:
