@@ -125,26 +125,146 @@ def plot_wf_feat_distri(features_df, labels,
         return fig, axes
 
 
-def plot_matrix(corr_matrix, vmin=-1, vmax=1, rm_diag=False):
-    fig, ax = plt.subplots(figsize=(8, 6), layout="constrained")
-    if isinstance(corr_matrix, pd.DataFrame):
-        corr_matrix = corr_matrix.rename(index=_FEATURE_LABELS, columns=_FEATURE_LABELS)
+def plot_matrix(
+    corr_matrix: pd.DataFrame | np.ndarray,
+    vmin: float | None = -1,
+    vmax: float | None = 1,
+    rm_diag: bool = False,
+    *,
+    title: str | None = None,
+    p_values: pd.DataFrame | np.ndarray | None = None,
+    p_value_label: str = "Permutation p-values",
+    colorbar_label: str | None = None,
+) -> tuple[Figure, Axes]:
+    """Plot a compact matrix with optional significance stars and ticks at 0 and 1.
 
-    if rm_diag:
-        mask = np.triu(np.ones_like(corr_matrix, dtype=bool),k=0)
-    else:
-        mask = np.triu(np.ones_like(corr_matrix, dtype=bool), k=1)
-    sns.heatmap(
+    Args:
+        corr_matrix: Numeric association or alignment values. For a DataFrame,
+            each column gives associations with the feature or dataset named
+            by that column. The row index identifies the other member of each
+            pair. Values use the units of the plotted metric.
+        vmin: Lower color limit. None infers the limit from the visible values.
+        vmax: Upper color limit. None infers the limit from the visible values.
+        rm_diag: Hide the diagonal in addition to the upper triangle.
+        title: Heading above the heatmap.
+        p_values: Optional unitless probabilities for the same pairs. Two
+            DataFrames are aligned by their row and column labels. Arrays use
+            the same positions and shape as `corr_matrix`.
+        p_value_label: Description of the p-values shown with the star legend.
+        colorbar_label: Metric name and units for the colorbar.
+
+    Returns:
+        Matplotlib figure and heatmap axes.
+
+    Raises:
+        ValueError: The p-value array has a different shape from the matrix.
+    """
+    return _plot_triangular_heatmap(
         corr_matrix,
-        mask=mask,
-        annot=True,
-        fmt=".2f",
-        cmap="vlag",
+        figsize=(6, 5),
         vmin=vmin,
         vmax=vmax,
-        center=0,
-        square=True,
+        rm_diag=rm_diag,
+        title=title,
+        p_values=p_values,
+        p_value_label=p_value_label,
+        colorbar_label=colorbar_label,
+        colorbar_ticks=(0, 1),
     )
+
+
+def _plot_triangular_heatmap(
+    matrix: pd.DataFrame | np.ndarray,
+    *,
+    figsize: tuple[float, float],
+    vmin: float | None,
+    vmax: float | None,
+    rm_diag: bool,
+    title: str | None,
+    p_values: pd.DataFrame | np.ndarray | None,
+    p_value_label: str,
+    colorbar_label: str | None,
+    colorbar_ticks: Sequence[float] | None,
+) -> tuple[Figure, Axes]:
+    """Render lower-triangle heatmaps using the caller's figure and metric settings.
+
+    Args:
+        matrix: Pairwise values in the units of the plotted metric.
+        figsize: Figure width and height in inches.
+        vmin: Lower color limit in metric units, or None to infer it.
+        vmax: Upper color limit in metric units, or None to infer it.
+        rm_diag: Hide diagonal cells when True.
+        title: Optional heading above the heatmap.
+        p_values: Optional, unitless probabilities for the same pairs. Labeled
+            DataFrames are aligned by index and columns.
+        p_value_label: Description of the p-values used for stars.
+        colorbar_label: Metric name and units for the colorbar.
+        colorbar_ticks: Tick positions in metric units, or None for automatic ticks.
+
+    Returns:
+        Matplotlib figure and heatmap axes.
+
+    Raises:
+        ValueError: The p-value array has a different shape from the matrix.
+    """
+    values = np.asarray(matrix)
+    mask = np.triu(np.ones(values.shape, dtype=bool), k=0 if rm_diag else 1)
+    mask |= ~np.isfinite(values)
+
+    annotations: bool | np.ndarray = True
+    annotation_format = ".2f"
+    if p_values is not None:
+        if isinstance(matrix, pd.DataFrame) and isinstance(p_values, pd.DataFrame):
+            p_values = p_values.reindex_like(matrix)
+        probabilities = np.asarray(p_values)
+        if probabilities.shape != values.shape:
+            raise ValueError("p_values must have the same shape as the matrix.")
+        annotations = np.full(values.shape, "", dtype=object)
+        annotation_format = ""
+        for row, col in zip(*np.where(~mask)):
+            stars = _p_value_stars(probabilities[row, col])
+            annotations[row, col] = f"{values[row, col]:.2f} {stars}".rstrip()
+
+    if isinstance(matrix, pd.DataFrame):
+        matrix = matrix.rename(index=_FEATURE_LABELS, columns=_FEATURE_LABELS)
+
+    cmap = plt.get_cmap("vlag")
+    center = None
+    if vmin is not None and vmin >= 0:
+        cmap = ListedColormap(cmap(np.linspace(0.5, 1, 128)))
+    elif vmin is None or vmax is None or vmin != -vmax:
+        center = 0
+    colorbar_options: dict[str, object] = {"label": colorbar_label}
+    if colorbar_ticks is not None:
+        colorbar_options.update(ticks=colorbar_ticks, format="%g")
+
+    fig, ax = plt.subplots(figsize=figsize, layout="constrained")
+    sns.heatmap(
+        matrix,
+        mask=mask,
+        annot=annotations,
+        fmt=annotation_format,
+        cmap=cmap,
+        vmin=vmin,
+        vmax=vmax,
+        center=center,
+        square=True,
+        linewidths=0.5,
+        cbar_kws=colorbar_options,
+        ax=ax,
+    )
+    heatmap = ax.collections[0]
+    heatmap.colorbar.ax.yaxis.label.set_fontsize(12)
+    ax.tick_params(axis="y", labelrotation=0)
+    # Choose the higher-contrast text color for each visible cell.
+    cell_colors = heatmap.cmap(heatmap.norm(values[~mask]))
+    luminances = np.atleast_1d(sns.utils.relative_luminance(cell_colors))
+    for annotation, luminance in zip(ax.texts, luminances):
+        annotation.set_color("black" if luminance > 0.179 else "white")
+    if title is not None:
+        ax.set_title(title, fontsize=13)
+    if p_values is not None:
+        ax.set_xlabel(f"{p_value_label}\n{_P_VALUE_LEGEND}")
     return fig, ax
 
 
@@ -239,6 +359,7 @@ def plot_association_heatmap(
 
     Args:
         result: Feature estimates and optional permutation p-values.
+        title: Heading above the heatmap.
         metric: Plot Spearman rank correlation or mutual information.
         adjusted: Use the Holm-adjusted p-values when True.
         feature_order: Optional axis labels in display order. Features absent
@@ -251,21 +372,17 @@ def plot_association_heatmap(
         ValueError: The metric is unknown, the feature table has no columns,
             or adjusted p-values were requested but are unavailable.
     """
-    cmap = plt.get_cmap("vlag")
     if metric == "spearman":
         matrix = result.spearman
         p_values = result.spearman_p_adjusted if adjusted else result.spearman_p
-        # title = "Spearman rank correlation"
-        color_options = {"cmap": cmap, "vmin": -1, "vmax": 1}
-        colorbar_options = {"label": "Spearman's ρ", "ticks": [-1, 0, 1], "format": "%d"}
+        vmin, vmax = -1, 1
+        colorbar_label, colorbar_ticks = "Spearman's ρ", (-1, 0, 1)
     elif metric == "mi":
         matrix = result.mi
         p_values = result.mi_p_adjusted if adjusted else result.mi_p
-        # title = "Mutual information"
         vmax = matrix.max().max()
-        positive_cmap = ListedColormap(cmap(np.linspace(0.5, 1, 128)))
-        color_options = {"cmap": positive_cmap, "vmin": 0, "vmax": vmax if vmax > 0 else 1}
-        colorbar_options = {"label": "Mutual Information (bits)"}
+        vmin, vmax = 0, vmax if vmax > 0 else 1
+        colorbar_label, colorbar_ticks = "Mutual Information (bits)", None
     else:
         raise ValueError("metric must be 'spearman' or 'mi'.")
     if matrix.empty:
@@ -275,29 +392,20 @@ def plot_association_heatmap(
 
     if feature_order is not None:
         matrix = matrix.reindex(index=feature_order, columns=feature_order)
-        if p_values is not None:
-            p_values = p_values.reindex(index=feature_order, columns=feature_order)
 
-    values = matrix.to_numpy()
-    mask = np.triu(np.ones(values.shape, dtype=bool)) | ~np.isfinite(values)
-    annotations = np.full(values.shape, "", dtype=object)
-    probabilities = p_values.to_numpy() if p_values is not None else np.full(values.shape, np.nan)
-    for row, col in zip(*np.where(~mask)):
-        stars = _p_value_stars(probabilities[row, col])
-        annotations[row, col] = f"{values[row, col]:.2f} {stars}".rstrip()
-
-    fig, ax = plt.subplots(figsize=(10, 8), layout="constrained")
-    sns.heatmap(
-        matrix.rename(index=_FEATURE_LABELS, columns=_FEATURE_LABELS),
-        mask=mask, annot=annotations, fmt="", square=True,
-        cbar_kws=colorbar_options, ax=ax, **color_options,
+    p_value_label = "Holm-adjusted permutation p-values" if adjusted else "Permutation p-values"
+    return _plot_triangular_heatmap(
+        matrix,
+        figsize=(10, 8),
+        vmin=vmin,
+        vmax=vmax,
+        rm_diag=True,
+        title=title,
+        p_values=p_values,
+        p_value_label=p_value_label,
+        colorbar_label=colorbar_label,
+        colorbar_ticks=colorbar_ticks,
     )
-    ax.collections[0].colorbar.ax.yaxis.label.set_fontsize(12)
-    ax.set_title(title, fontsize=13)
-    if p_values is not None:
-        label = "Holm-adjusted permutation p-values" if adjusted else "Permutation p-values"
-        ax.set_xlabel(f"{label}\n{_P_VALUE_LEGEND}")
-    return fig, ax
 
 
 def plot_mi_vs_spearman(
