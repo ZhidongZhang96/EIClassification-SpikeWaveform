@@ -185,6 +185,7 @@ def _plot_triangular_heatmap(
     p_value_label: str,
     colorbar_label: str | None,
     colorbar_ticks: Sequence[float] | None,
+    ax: Axes | None = None,
 ) -> tuple[Figure, Axes]:
     """Render lower-triangle heatmaps using the caller's figure and metric settings.
 
@@ -200,6 +201,7 @@ def _plot_triangular_heatmap(
         p_value_label: Description of the p-values used for stars.
         colorbar_label: Metric name and units for the colorbar.
         colorbar_ticks: Tick positions in metric units, or None for automatic ticks.
+        ax: Optional axes on which to draw the heatmap.
 
     Returns:
         Matplotlib figure and heatmap axes.
@@ -238,7 +240,10 @@ def _plot_triangular_heatmap(
     if colorbar_ticks is not None:
         colorbar_options.update(ticks=colorbar_ticks, format="%g")
 
-    fig, ax = plt.subplots(figsize=figsize, layout="constrained")
+    if ax is None:
+        fig, ax = plt.subplots(figsize=figsize, layout="constrained")
+    else:
+        fig = ax.get_figure()
     sns.heatmap(
         matrix,
         mask=mask,
@@ -274,6 +279,7 @@ def plot_feature_discrimination_auc(
     dataset_colors: Mapping[str, str],
     *,
     title: str,
+    ax: Axes | None = None,
 ) -> tuple[Figure, Axes]:
     """Plot direction-independent AUCs with a common chance baseline.
 
@@ -284,6 +290,8 @@ def plot_feature_discrimination_auc(
             features and datasets as `auc`, used for stars at the bar ends.
         dataset_colors: Bar color for each dataset column in the grouped plot.
         title: Figure title.
+        ax: Optional axes for an embedded panel. The caller supplies the
+            shared x-axis label and significance key when using panels.
 
     Returns:
         Matplotlib figure and axes containing individual or grouped bars.
@@ -294,10 +302,15 @@ def plot_feature_discrimination_auc(
     offsets = (np.arange(len(auc.columns)) - (len(auc.columns) - 1) / 2) * bar_step
     baseline = 0.5
 
+    standalone = ax is None
     with plt.rc_context({"axes.spines.top": False, "axes.spines.right": False,
                          "axes.spines.left": False, "axes.spines.bottom": False,
                          "font.size": 11, "axes.labelsize": 11}):
-        fig, ax = plt.subplots(figsize=(8.5, 7.7) if grouped else (7.2, 4.6), layout="constrained")
+        if ax is None:
+            fig, ax = plt.subplots(figsize=(8.5, 7.7) if grouped else (7.2, 4.6), layout="constrained")
+        else:
+            fig = ax.get_figure()
+            ax.spines[:].set_visible(False)
         for dataset, offset in zip(auc.columns, offsets):
             values = auc[dataset].to_numpy()
             available = np.isfinite(values)
@@ -321,24 +334,26 @@ def plot_feature_discrimination_auc(
         ax.set_ylim(len(positions) - 0.5, -0.5)
         ax.set_xlim(0.49, 1.10)
         ax.set_xticks(np.arange(5, 11) / 10)
-        ax.set_xlabel("Effect Size of U test")
         ax.tick_params(axis="both", length=0, pad=6, labelsize=10)
         ax.set_axisbelow(True)
         ax.grid(axis="x", color="#D7E1E5", linewidth=0.7)
         ax.axvline(baseline, color="#536975", linewidth=0.8, zorder=1)
-        ax.annotate(_P_VALUE_LEGEND, (0, 0), xycoords="axes fraction",
-                    xytext=(0, -39), textcoords="offset points", va="top",
-                    color="#536975", fontsize=9)
+        if standalone:
+            ax.set_xlabel("Language common effect size of U test")
+            ax.annotate(_P_VALUE_LEGEND, (0, 0), xycoords="axes fraction",
+                        xytext=(0, -39), textcoords="offset points", va="top",
+                        color="#536975", fontsize=9)
         # if auc.isna().to_numpy().any():
         #     ax.annotate("— Feature excluded", (1, 0), xycoords="axes fraction",
         #                 xytext=(0, -39), textcoords="offset points", ha="right",
         #                 va="top", color="#536975", fontsize=9)
-        if grouped:
+        if grouped and standalone:
             fig.suptitle(title, x=0.015, ha="left", fontsize=13, fontweight="bold")
-            ax.legend(loc="lower left", bbox_to_anchor=(0, 1), ncol=len(auc.columns),
-                      frameon=False, borderaxespad=0, fontsize=10)
         else:
             ax.set_title(title, loc="left", fontsize=13)#, fontweight="bold")
+        if grouped:
+            ax.legend(loc="lower left", bbox_to_anchor=(0, 1), ncol=len(auc.columns),
+                      frameon=False, borderaxespad=0, fontsize=10)
         return fig, ax
 
 
@@ -354,6 +369,7 @@ def plot_association_heatmap(
     metric: Literal["spearman", "mi"],
     adjusted: bool = False,
     feature_order: pd.Index | None = None,
+    ax: Axes | None = None,
 ) -> tuple[Figure, Axes]:
     """Plot the strict lower triangle with stars from the selected p-value matrix.
 
@@ -364,6 +380,7 @@ def plot_association_heatmap(
         adjusted: Use the Holm-adjusted p-values when True.
         feature_order: Optional axis labels in display order. Features absent
             from the result appear as blank rows and columns.
+        ax: Optional axes for an embedded heatmap.
 
     Returns:
         The Matplotlib figure and heatmap axes.
@@ -405,6 +422,7 @@ def plot_association_heatmap(
         p_value_label=p_value_label,
         colorbar_label=colorbar_label,
         colorbar_ticks=colorbar_ticks,
+        ax=ax,
     )
 
 
@@ -413,14 +431,16 @@ def plot_mi_vs_spearman(
     title=None,
     *,
     alignment: tuple[float, float] | None = None,
+    ax: Axes | None = None,
 ) -> tuple[Figure, Axes]:
     """Plot MI against absolute Spearman correlation for each unique pair.
 
     Args:
         result: Pairwise association estimates in the same feature order.
-        dataset_name: Optional title for the scatterplot.
+        title: Optional title for the scatterplot.
         alignment: Optional saved Spearman coefficient and permutation p-value.
             Defaults to calculating both from the supplied matrices.
+        ax: Optional axes for an embedded scatterplot.
 
     Returns:
         The Matplotlib figure and scatterplot axes. When at least three
@@ -437,7 +457,10 @@ def plot_mi_vs_spearman(
     finite = np.isfinite(rho) & np.isfinite(mi)
     rho, mi = rho[finite], mi[finite]
 
-    fig, ax = plt.subplots(figsize=(6, 4), layout="constrained")
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(6, 4), layout="constrained")
+    else:
+        fig = ax.get_figure()
     ax.scatter(rho, mi, color="#0072B2")
     ax.set(xlabel="Spearman's |ρ|", ylabel="MI (bits)")
     ax.set_ylim(bottom=-0.08)

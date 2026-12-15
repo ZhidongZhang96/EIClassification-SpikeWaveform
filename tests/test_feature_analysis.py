@@ -397,7 +397,7 @@ def test_scatter_p_value_matches_feature_label_permutations():
         annotation = ax.texts[0].get_text()
         assert f"Spearman ρ = {observed:.3f}" in annotation
         assert f"$p$ = {expected:.3g}" in annotation
-        assert f"Linear fit R² = {linear_r_squared:.3f}" in annotation
+        assert f"$R^2$ = {linear_r_squared:.3f}" in annotation
         assert ax.get_ylabel() == "MI (bits)"
     finally:
         plt.close(fig)

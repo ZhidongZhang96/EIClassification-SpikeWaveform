@@ -423,6 +423,82 @@ def _estimate_mutual_information(x: np.ndarray, y: np.ndarray) -> float:
     return estimate_nats / np.log(2)
 
 
+def matrix_alignment_p_value(
+    first: pd.DataFrame,
+    second: pd.DataFrame,
+    *,
+    method: Literal["spearman", "pearson"] = "spearman",
+    n_permutations: int = 10_000,
+    random_state: int | None = 0,
+) -> float:
+    """Test matrix alignment by relabeling both axes of the second matrix.
+
+    Args:
+        first: Symmetric association matrix indexed by feature on both axes.
+            Each column gives that feature's associations with all features.
+        second: Symmetric matrix with the same layout as `first`. The two
+            matrices may contain different sets of features.
+        method: Correlation statistic for the unique off-diagonal entries.
+        n_permutations: Positive permutation budget. Enumerate all label
+            orders when their count fits the budget.
+        random_state: Seed for Monte Carlo permutations, or None for fresh
+            entropy.
+
+    Returns:
+        Unadjusted, two-sided permutation p-value. Omit features with no
+        finite off-diagonal values among the shared labels in either matrix.
+        Return NaN when a retained triangle is incomplete, either entry vector
+        is constant, or fewer than two pairs are available.
+
+    Raises:
+        ValueError: The permutation budget is outside the positive integers
+            or the correlation method is unsupported.
+    """
+    if not isinstance(n_permutations, (int, np.integer)) or n_permutations < 1:
+        raise ValueError("n_permutations must be a positive integer.")
+    if method not in ("spearman", "pearson"):
+        raise ValueError("method must be 'spearman' or 'pearson'.")
+
+    features = first.columns.intersection(second.columns).sort_values()
+    x = first.loc[features, features].to_numpy(dtype=float)
+    y = second.loc[features, features].to_numpy(dtype=float)
+    available_x, available_y = np.isfinite(x), np.isfinite(y)
+    np.fill_diagonal(available_x, False)
+    np.fill_diagonal(available_y, False)
+    available = available_x.any(axis=1) & available_y.any(axis=1)
+    x, y = x[np.ix_(available, available)], y[np.ix_(available, available)]
+    rows, columns = np.triu_indices(len(x), k=1)
+    x_entries, y_entries = x[rows, columns], y[rows, columns]
+    if len(rows) < 2 or not (np.isfinite(x_entries).all() and np.isfinite(y_entries).all()):
+        return np.nan
+    if np.ptp(x_entries) == 0 or np.ptp(y_entries) == 0:
+        return np.nan
+
+    if method == "spearman":
+        x_entries, y_entries = rankdata(x_entries), rankdata(y_entries)
+    x_centered = x_entries - x_entries.mean()
+    y_centered = y_entries - y_entries.mean()
+    scale = np.linalg.norm(x_centered) * np.linalg.norm(y_centered)
+    observed = abs(x_centered @ y_centered / scale)
+    centered_matrix = np.zeros_like(y)
+    centered_matrix[rows, columns] = centered_matrix[columns, rows] = y_centered
+
+    n_orders = factorial(len(x))
+    exact = n_orders <= n_permutations
+    if exact:
+        orders = permutations(range(len(x)))
+    else:
+        rng = np.random.default_rng(random_state)
+        orders = (rng.permutation(len(x)) for _ in range(n_permutations))
+    hits = 0
+    for order in orders:
+        indices = np.asarray(order)
+        shuffled = centered_matrix[indices[rows], indices[columns]]
+        shuffled_correlation = x_centered @ shuffled / scale
+        hits += abs(shuffled_correlation) >= observed - 1e-12
+    return float(hits / n_orders if exact else (hits + 1) / (n_permutations + 1))
+
+
 def mi_rho_alignment(
     result: FeatureAssociations,
     *,
