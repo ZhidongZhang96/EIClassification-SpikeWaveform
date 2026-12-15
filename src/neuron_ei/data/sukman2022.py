@@ -12,7 +12,7 @@ transformation. All 512 means are stored in ``clusters_data_wf_trans``;
 despite that directory name, its saved means are not delta-transformed.
 Recorded spike times are supplied only for the demo shank, covering five of
 the 512 units with means. Missing trains are represented as np.nan.
-See README.md and the Sukman section of test_Data.ipynb for provenance.
+See README.md and the Sukman section of data_examples.ipynb for provenance.
 """
 
 from pathlib import Path

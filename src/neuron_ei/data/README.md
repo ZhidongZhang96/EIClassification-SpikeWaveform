@@ -1,130 +1,82 @@
-# Data loader layer
+# Extracellular waveform datasets
 
-## Build and load prepared waveforms
+## Analysis populations
 
-```python
-from neuron_ei.data import build_proceed_dataset, load_dataset, load_proceed_dataset
+Three source datasets contribute **705 units** to four cohorts. Each unit
+contributes one mean waveform. E and I are the project’s excitatory and
+inhibitory groups. The table retains the original labels because the studies
+identified different cell populations.
 
-raw = load_dataset("CellExplorer", "raw")
-build_proceed_dataset("R1-NC")  # Once, with the raw release available.
-prepared = load_proceed_dataset("R1-NC")
-```
+| Cohort | Source | Species | Recording site | Units | E | I | Units with spike times |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| M1-NC | ACORN | Macaque | Motor cortex, M1/SMA | 87 | 65 PTN | 22 INT | 0 |
+| M2-NC | Su2026 | Macaque | Visual cortex, V4 | 106 | 50 E | 56 I | 106 |
+| R1-NC | Sukman2022 | Mouse | Neocortex, area unspecified | 63 | 34 PYR | 29 PV | 0 |
+| R1-HC | Sukman2022 | Mouse | Hippocampus, CA1 | 449 | 377 PYR | 72 PV | 5 |
 
-The builder returns the path to `data/proceed/<dataset_id>/dataset.npz`. The
-loader reads that artifact independently of the raw release. Use
-`overwrite=True` to rebuild after a source, filter, or recipe change. Model
-results are keyed by artifact hash. See the builder and loader docstrings for
-the output fields, including spike-time availability. [load_data.py](load_data.py)
+Spike-time counts refer to units with recorded timestamps in the prepared
+cohort. A zero indicates unavailable timing data. R1-NC and R1-HC are regional
+subsets of the same study.
 
-## Registered cohorts
+## Source populations and provenance
 
-| ID | Source | Species | Region | Units | Spike trains in new builds |
-| --- | --- | --- | --- | --- | --- |
-| `R1-NC` | Sukman2022 | Mouse | Neocortex | 63 (34 PYR, 29 PV) | 0 |
-| `R1-HC` | Sukman2022 | Mouse | Hippocampal CA1 | 449 (377 PYR, 72 PV) | 5 |
-| `M1-NC` | ACORN | Macaque | Motor cortex (M1/SMA) | 87 (65 PTN, 22 INT) | 0 |
-| `M2-NC` | Su2026 | Macaque | Visual cortex (V4) | 106 (50 E, 56 I) | 106 |
+### ACORN · M1-NC
 
-`SETTINGS` registers raw sources and their preparation recipes. `DATASETS`
-registers cohorts. A filter such as
-`("region_area", ("Visual cortex", "Motor cortex"))` includes either area in
-source order. Use `region_group` for broad anatomy and `None` for the whole
-source. Current recipes target 1 MHz. Saved files report their own rates.
-[load_data.py](load_data.py)
+Soltesz et al. (2026) identified pyramidal tract neurons (PTN) by antidromic
+stimulation and interneurons (INT) by optogenetic stimulation. The release
+groups M1 and supplementary motor area recordings under one `M1/SMA` label.
+It includes original, cleaned and normalized means, spike widths and
+signal-to-noise ratios. [Paper](https://doi.org/10.1523/ENEURO.0394-25.2026) ·
+[Dataset](https://doi.org/10.25405/ncl.34838949)
 
-The analysis uses `label_group` (E/I). The `region_area` and `region_group`
-fields encode intermediate and broad anatomy. The loader retains source
-`labels` and `regions`. Prepared cohorts require an E/I assignment for each
-unit, and older artifacts derive missing groups from their saved annotations.
+### Su & El-Shamayleh · M2-NC
 
-## Source notes
+Su & El-Shamayleh (2026) optotagged excitatory and inhibitory neurons in V4.
+The release README reports 120 units. The local `_Laser` manifest and files
+contain 119 distinct units (59 E, 60 I). Excluding the 13 triphasic waveforms
+marked in Supplementary Fig. S5 (9 E, 4 I) leaves 106. Mean waveforms and
+timestamps include spikes during optical stimulation.
+[Paper](https://www.nature.com/articles/s41467-026-76521-4) ·
+[Dataset and code](https://zenodo.org/records/21342746)
 
-- **ACORN.** The release supplies three mean waveform representations at
-  100 kHz. [acorn.py](acorn.py), [Soltesz, 2026](https://www.eneuro.org/content/13/10/ENEURO.0394-25.2026)
-- **Su2026.** The loader averages V4 snippets and retains their spike times
-  for the units included in the waveform analysis. [su2026.py](su2026.py)
-- **CellExplorer.** Raw-only, with per-unit waveform grids. The loader
-  retains 406 units (44 E, 362 I), and 362 inhibitory units have spike trains.
-  The source regions of all 44 excitatory units are `Unknown`. The
-  Hippocampus mapping includes the hippocampal formation.
-  [cellexplorer.py](cellexplorer.py), [Allen CCF anatomical substructures](https://alleninstitute.github.io/abc_atlas_access/_static/Allen-CCF-2020/substructure.html)
+### Sukman & Stark · R1-NC and R1-HC
 
-The local [HIPPIE](../../../data/proceed/HIPPIE) directory contains a derivative
-CellExplorer export. Historical Faraut instructions are in
-[faraut-implementation.md](../../../docs/faraut-implementation.md).
+Sukman & Stark (2022) provide 980 tagging records and 512 saved unit means.
+Excitatory connectivity identifies 411 pyramidal cells (PYR). Among 101
+units labeled PV, 80 have optical activation alone, 8 have inhibitory
+connectivity alone and 13 have both. The PV group therefore includes cells
+without direct optical identification.
+[Paper](https://doi.org/10.1523/ENEURO.0265-22.2022) ·
+[Dataset](https://zenodo.org/records/7273925) ·
+[Source code](https://github.com/EranStarkLab/SpatiotemporalSpiking)
 
-## Sukman & Stark, 2022
+The untransformed means in `clusters_data_wf_trans/mean_spikes/` exclude
+light intervals and 10 ms on either side. Each mean has eight channels.
+The analysis uses the channel with the largest peak-to-peak amplitude.
+Individual spikes are available from one demonstration shank, covering five
+CA1 units with saved means. Amplitudes follow the authors’
+[Figure 1B calibration](https://github.com/EranStarkLab/SpatiotemporalSpiking/blob/ed133c5132d1badfce4ca8b22129c1ea7d69c53a/src/constants.py#L209-L217)
+of 0.12207 µV/count (8 V range). The demonstration XML lists 20 V.
 
-Mouse CA1 and neocortical data in `data/raw/Rodent/Sukman & Stark, 2022/`.
-Sources: [paper](https://doi.org/10.1523/ENEURO.0265-22.2022),
-[dataset](https://doi.org/10.5281/zenodo.7273925),
-[source scripts](https://github.com/EranStarkLab/SpatiotemporalSpiking).
+## Waveform metadata
 
-### Folder contents
+| Cohort | Input waveform | Native rate | Native samples | Prepared samples at 1 MHz |
+| --- | --- | ---: | ---: | ---: |
+| M1-NC | Source-cleaned mean (`cleanWF`) | 100 kHz | 201 | 2,001 |
+| M2-NC | Mean of sorted spike snippets | 30 kHz | 52 | 1,701 |
+| R1-NC | Main-channel spontaneous mean | 20 kHz | 32 | 1,551 |
+| R1-HC | Main-channel spontaneous mean | 20 kHz | 32 | 1,551 |
 
-The two `clusters_data*` directories are under `postprocess_data/`.
+`unit_id` identifies a unit within its source. `labels` and `regions` preserve
+the source annotations. `label_group`, `region_area` and `region_group` give
+the E/I class and two levels of anatomical grouping. `native_fs_hz` and
+`fs_hz` describe the input and resampled grids. `has_spike_times` indicates
+whether `spike_times_s` contains recorded timestamps in seconds.
 
-| Folder/file | Contents | Coverage |
-| --- | --- | --- |
-| `raw_data/` | Individual spike snippets (`.spk`), cluster assignments (`.clu`), sample timestamps (`.res`), light intervals (`.stm`) and recording metadata (`.xml`). | Session `es25nov11_13`, shank 3 only |
-| `tags.mat` | Unit identifiers, regions and `act`/`exc`/`inh` tagging flags. | 980 unit records |
-| `clusters_data/` | CSVs with 18 spatial, 8 waveform and 8 spike-timing features. | 512 units |
-| `clusters_data_wf_trans/` | CSVs with 24 waveform features from three delta transformations that replace waveform shapes with sparse events. | Same 512 units |
-| `results/`, `statistics/` | Model predictions, performance and statistical outputs. | Derived analysis results |
+## Additional reference collection
 
-**Saved means are the exception:** `clusters_data_wf_trans/mean_spikes/`
-contains all **512 untransformed unit means**, saved before upsampling,
-normalization and delta transformation. `clusters_data/mean_spikes/` has only
-5 demo means, each matching its counterpart in the full collection. These are
-averages of spontaneous recorded spikes; individual events for the other
-recordings are not supplied.
-
-Feature CSVs use `0/` for one row per unit; other numbered folders hold
-chunk-based features. The loaders ignore these CSVs.
-
-### Waveforms, preprocessing and labels
-
-- **Native waveforms.** Each snippet has 8 channels × 32 samples at **20 kHz**.
-  The loaders convert the stored ADC counts to **µV** using the authors'
-  Figure 1B settings (8 V full-scale range, 1,000× gain, 16 bits), giving
-  0.1220703125 µV/count. The demo session XML lists a 20 V range.
-  [Figure 1B acquisition constants](https://github.com/EranStarkLab/SpatiotemporalSpiking/blob/ed133c5132d1badfce4ca8b22129c1ea7d69c53a/src/constants.py#L209-L217)
-- **“Raw” processing:** acquisition filtering (1–5000 Hz), snippet extraction,
-  detrending, automatic sorting and manual adjustment already occurred.
-  Loading preserves the native sampling grid and polarity.
-- **Light exclusion:** saved means exclude light intervals plus 10 ms on each
-  side. Both loaders keep all recorded spike times by default;
-  `remove_light=True` excludes those intervals, including endpoints, without
-  changing the saved mean waveforms.
-- **Spike-time coverage:** the demo shank supplies times for 15 non-noise
-  clusters, including **5 of the 512 units with means** (cluster IDs 2, 3, 6,
-  10 and 11). `load_raw_sukman2022()` returns aligned `spike_times_s` vectors
-  and a `has_spike_times` flag. The other 507 trains are `np.nan`, distinct
-  from a supplied train with zero selected events, which is an empty vector.
-- **Mean collection:** 411 PYR and 101 PV units; 449 CA1 and 63 neocortical.
-  PYR labels use excitatory connectivity; PV combines optical activation and
-  inhibitory connectivity. The loaders retain these source labels.
-
-### Loading
-
-```python
-import numpy as np
-from neuron_ei.data.sukman2022 import (
-    read_sukman2022_overview, load_sukman2022_spikes, load_raw_sukman2022,
-)
-
-overview = read_sukman2022_overview()  # All 980 tags and data availability.
-spikes = load_sukman2022_spikes("es25nov11_13_3_3")
-spikes["waveforms"].shape             # (3544, 8, 32), individual recorded spikes.
-spikes["spike_times_ms"]              # Session-relative timestamps in ms.
-means = load_raw_sukman2022()         # All 512 saved unit averages.
-means["multichannelWF"].shape         # (512, 8, 32).
-means["originalWF"].shape             # (512, 32), main channel per unit.
-means["has_spike_times"].sum()        # 5 units with recorded spike times.
-i = np.flatnonzero(means["has_spike_times"])[0]
-means["spike_times_s"][i]             # Session-relative timestamps in seconds.
-```
-
-`originalWF` selects the channel with the largest peak-to-peak range;
-`main_channel` is zero-based. Means follow tagging-record order.
-See [test_Data.ipynb](../../notebooks/test_Data.ipynb) for examples.
+The [CellExplorer ground-truth collection](https://cellexplorer.org/tutorials/ground-truth-tutorial/)
+is separate from the four cohorts. After excluding juxtacellular records
+and one duplicate, the local collection contains 406 units. All 44 pyramidal
+units lack species and region annotations. The 362 inhibitory units have
+mouse annotations and spike trains. Waveform time grids vary by unit.
