@@ -6,11 +6,13 @@ This repository contains code used for the Part II of [Zhidong Zhang](https://gi
 neurons?** This project compares individual features and feature combinations
 across 705 units from 4 macaque and mouse cohorts.
 
-Specifically, we asked three questions:
+Specifically, we asked three questions within each dataset:
 
 1. Which individual waveform features are discriminative for E/I classification?
 2. How strongly are the waveform features associated with one another, particularly those with high individual discriminative power?
 3. To what extent does combining features improve classification, and what is the smallest feature set that achieves near-optimal performance?
+
+Finally, can the difference across datasets be explained by species and regions?
 
 See [out](out/) for saved figures and tables and the dataset
 [README.md](src/neuron_ei/data/README.md) for cohort definitions, labels and sources. For final report, see `url from the personal web`.
