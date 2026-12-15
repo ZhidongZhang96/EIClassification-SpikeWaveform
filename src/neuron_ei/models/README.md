@@ -119,18 +119,21 @@ From the repository root, run the focused checks with
 
 ## Waveform feature-set comparison
 
-Open [feature_model_analysis.ipynb](../../notebooks/feature_model_analysis.ipynb) in the
-`ei-classification` environment and choose `R1-NC` (Sukman neocortex),
-`R1-HC` (Sukman CA1), `M1-NC` (ACORN M1/SMA), or `M2-NC` (Su visual cortex).
-Enable any combination of the analysis switches and choose **Run All**.
-Set `LOAD_RESULTS = False` to fit from `data/proceed/<DATASET>/dataset.npz`,
-or `True` to display saved results for the selected analyses.
+Use the `ei-classification` kernel. Both benchmarks default to reading saved
+tables for M1-NC, M2-NC, R1-NC and R1-HC. Edit `DATASETS` to select cohorts.
+Set `SAVE_FIG = False` for inline plots only. To fit or resume, set
+`LOAD_RESULTS = False`. Fitting replaces the selected analysis tables.
 
-| Switch | Analysis | Results under `out/<DATASET>/` |
+| Notebook | Analysis | Results under `out/<dataset>/` |
 | --- | --- | --- |
-| `RUN_SINGLE_FEATURES` | Observed single-feature CV | `discrimination/model/observed/` |
-| `RUN_SINGLE_FEATURE_PERMUTATIONS` | Dataset-wide permutation tests and matching observed scores | `discrimination/model/permutation/` |
-| `RUN_COMBINATIONS` | Feature-set sweep, starting with pairs by default | `feature_set_sweep/` |
+| [model_single_feature.ipynb](../../notebooks/model_single_feature.ipynb) | `RUN_SINGLE_FEATURES` runs observed CV | `discrimination/model/observed/` |
+| [model_single_feature.ipynb](../../notebooks/model_single_feature.ipynb) | `RUN_SINGLE_FEATURE_PERMUTATIONS` runs the permutation test independently | `discrimination/model/permutation/` |
+| [model_feature_sweep.ipynb](../../notebooks/model_feature_sweep.ipynb) | Fit or load subsets and compute Shapley contributions | `feature_set_sweep/` |
+
+[model_feature_frontier.ipynb](../../notebooks/model_feature_frontier.ipynb)
+combines observed and sweep summaries to compare performance against subset size.
+The benchmarks share [benchmark.py](benchmark.py) for feature selection, fitting
+and CSV export. Each new fit starts from `data/proceed/<dataset>/dataset.npz`.
 
 The default settings use 50 observed repetitions and 100 draws when
 permutation tests are enabled. With `SWEEP_MIN_FEATURES = 2`, the sweep
@@ -140,7 +143,7 @@ are available, and Shapley values require every nonempty subset for a model.
 Load mode also supports older single-feature exports directly under
 `discrimination/model/`.
 
-`SWEEP_N_JOBS` defaults to up to four workers. Each worker fits all models
+`SWEEP_N_JOBS` defaults to up to eight workers. Each worker fits all models
 for one feature set, and results are collected in feature-set order. Set
 `SWEEP_N_JOBS = 1` for serial sweeps. `N_JOBS` controls parallel permutation
 draws.
@@ -152,8 +155,8 @@ feature-set sweeps. Completed permutation draws are saved in
 `discrimination/model/.null_cache/`.
 
 Feature extraction saves `waveform_features.csv`, `n_obs.csv`,
-`run_metadata.json`, and `distribution.png` at the dataset output root.
-Association tables and figures use `associaton/`; U-test tables and
+`run_metadata.json`, and `distribution.svg` at the dataset output root.
+Association tables and figures use `association/`; U-test tables and
 figures use `discrimination/`. Existing `bp/` backups retain their original layout.
 
 For plots from a saved single-feature evaluation, pass `single_feature_repetition_scores.csv` to
