@@ -567,3 +567,46 @@ def test_recorded_compute_time_counts_overlapping_jobs_once():
 
     intervals = [(30, 31), (1, 5), (2, 8), (4, 6), (10, 11)]
     assert _recorded_compute_time(intervals) == 9
+
+
+def test_feature_benchmarks_export_independent_tables(tmp_path, monkeypatch):
+    """Run all three benchmark paths on the same small, deterministic cohort."""
+    from types import SimpleNamespace
+    from neuron_ei.models import benchmark
+
+    X, y = make_classification(
+        n_samples=40, n_features=2, n_informative=2, n_redundant=0, random_state=7
+    )
+    cohort = {
+        "unit_id": np.arange(len(y)), "labels": y, "positive_label": 1,
+        "regions": np.repeat("NC", len(y)), "source": "fixture",
+        "waveforms": X, "original_waveforms": X, "fs_hz": 30_000,
+    }
+    monkeypatch.setattr(benchmark, "load_proceed_dataset", lambda dataset_id: cohort)
+    monkeypatch.setattr(
+        benchmark, "WaveformFeatures",
+        lambda *args: SimpleNamespace(results=pd.DataFrame(X, columns=["width", "slope"])),
+    )
+    pipeline, _, weighted = benchmark.default_models()["logistic_regression"]
+    for analysis in ("observed", "permutation", "sweep"):
+        benchmark.fit_feature_sets(
+            "fixture", tmp_path, analysis=analysis, cv=(2, 2), n_repeats=2,
+            models={"logistic_regression": (pipeline, {}, weighted)},
+            n_permutations=2 if analysis == "permutation" else 0,
+            feature_sets={"width": ["width"], "both": None},
+        )
+
+    model_dir = tmp_path / "discrimination/model"
+    observed = pd.read_csv(model_dir / "observed/single_feature_summary.csv")
+    paired = pd.read_csv(model_dir / "permutation/single_feature_summary.csv")
+    null = pd.read_csv(model_dir / "permutation/single_feature_permutation_scores.csv")
+    sweep = pd.read_csv(tmp_path / "feature_set_sweep/feature_set_summary.csv")
+    assert observed["feature_set"].tolist() == ["width"]
+    assert observed["n_permutations"].tolist() == [0]
+    assert paired["n_permutations"].tolist() == [2]
+    assert null["permutation"].tolist() == [1, 2]
+    assert sweep["feature_set"].tolist() == ["both"]
+    assert sweep["n_features"].tolist() == [2]
+    for metric in benchmark.METRICS:
+        np.testing.assert_allclose(observed[f"{metric}_mean"], paired[f"{metric}_mean"])
+        assert paired.loc[0, f"{metric}_null_q0.025"] == pytest.approx(null[metric].quantile(0.025))
